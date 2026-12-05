@@ -1,5 +1,17 @@
 # jpm-mc-publish
 
+## 0.3.0
+
+### Minor Changes
+
+- Hangar: without `"channel"`, the channel is looked up in the project's channels: releases go to Release (or the first channel that is not unstable), pre-releases to a channel flagged Unstable, preferably one named like the pre-release; a project without one fails the store instead of publishing a pre-release as stable
+
+### Patch Changes
+
+- Hangar: say what to change when Hangar refuses a version (a platform version Hangar does not list, with the ones it has; a dependency that is not a Hangar project; a version that already exists), and take `latest` from the versions Hangar lists for each platform instead of Mojang's manifest; the channel lookup also works for projects that are not public yet
+  
+  Modrinth: when Modrinth refuses the game versions, name the ones it does not list
+
 ## 0.2.0
 
 ### Minor Changes
