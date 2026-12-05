@@ -3,6 +3,8 @@ package dev.jpm.mcpublish;
 import java.net.URLEncoder;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,13 +18,14 @@ final class GitHub extends Store {
     /**
      * The keys it takes besides {@link Store#COMMON_KEYS}.
      */
-    static final Set<String> KEYS = Set.of("repository", "tag", "draft", "prerelease");
+    static final Set<String> KEYS = Set.of("repository", "tag", "draft", "prerelease", "additionalFiles");
 
     GitHub(Config.StoreConfig config, Context context) {
         super(config, context);
         config.allow(KEYS);
         config.bool("draft", false);
         config.bool("prerelease", false);
+        config.strings("additionalFiles");
     }
 
     private String repository() {
@@ -58,7 +61,9 @@ final class GitHub extends Store {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("repository", config.string("repository", env("GITHUB_REPOSITORY")));
         p.putAll(release(release));
-        p.put("asset", release.file().getFileName().toString());
+        List<String> assets = new ArrayList<>(List.of(release.file().getFileName().toString()));
+        for (Path f : files(release, "additionalFiles")) assets.add(f.getFileName().toString());
+        p.put("assets", assets);
         return p;
     }
 
@@ -66,6 +71,8 @@ final class GitHub extends Store {
     public String publish(Release release) {
         String token = token();
         String repo = repository();
+        List<Path> assets = new ArrayList<>(List.of(release.file()));
+        assets.addAll(files(release, "additionalFiles"));
         String api = api("https://api.github.com") + "/repos/" + repo + "/releases";
         Map<String, Object> wanted = release(release);
         String tag = (String) wanted.get("tag_name");
@@ -79,13 +86,15 @@ final class GitHub extends Store {
         }
         if (!(existing.get("upload_url") instanceof String uploadTemplate))
             throw new McPublishException("GitHub sent no upload URL for the release " + tag);
-        String name = release.file().getFileName().toString();
-        String upload = uploadTemplate.replaceAll("\\{.*}$", "") + "?name=" + URLEncoder.encode(name, StandardCharsets.UTF_8);
-        Http.Response r = context.http().send(github(upload, token).header("Content-Type", "application/java-archive")
-                .POST(fileBody(release)).build());
-        if (r.status() == 422)
-            throw new McPublishException("the release " + tag + " already has an asset named " + name);
-        r.expect("GitHub refused the asset");
+        for (Path asset : assets) {
+            String name = asset.getFileName().toString();
+            String upload = uploadTemplate.replaceAll("\\{.*}$", "") + "?name=" + URLEncoder.encode(name, StandardCharsets.UTF_8);
+            Http.Response r = context.http().send(github(upload, token).header("Content-Type", "application/java-archive")
+                    .POST(fileBody(asset)).build());
+            if (r.status() == 422)
+                throw new McPublishException("the release " + tag + " already has an asset named " + name);
+            r.expect("GitHub refused the asset " + name);
+        }
         return existing.get("html_url") instanceof String url ? url : "https://github.com/" + repo + "/releases/tag/" + tag;
     }
 
@@ -94,11 +103,11 @@ final class GitHub extends Store {
                 .header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28");
     }
 
-    private static HttpRequest.BodyPublisher fileBody(Release release) {
+    private static HttpRequest.BodyPublisher fileBody(Path file) {
         try {
-            return HttpRequest.BodyPublishers.ofFile(release.file());
+            return HttpRequest.BodyPublishers.ofFile(file);
         } catch (java.io.FileNotFoundException e) {
-            throw new McPublishException(release.file() + " does not exist");
+            throw new McPublishException(file + " does not exist");
         }
     }
 }

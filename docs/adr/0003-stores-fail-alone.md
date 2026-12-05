@@ -14,3 +14,10 @@ JSONC, a store named on the command line that does not exist, and a failing `jpm
 
 Stores run one after the other, not in parallel, so the log reads in order and a rate limit is not hit by
 several uploads at once.
+
+`"optional": true` (Minotaur's `failSilently`) still runs the store and reports its failure, but leaves it out of the
+exit code, for a store whose failure should not fail a release pipeline.
+
+A store that syncs pages does it after its version is published, in the same run: when the pages fail, the store
+fails with a message that says the version is published, so it is not published again by mistake.
+`--sync-only` syncs the pages alone.

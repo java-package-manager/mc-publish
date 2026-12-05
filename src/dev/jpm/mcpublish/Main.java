@@ -12,10 +12,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /**
@@ -44,6 +46,7 @@ public final class Main {
               --file <path>           Upload this file instead of the jar of jpm build
               --changelog <text>      The changelog (default: this version's entry in CHANGELOG.md)
               --changelog-file <path> Read the changelog from this Markdown file
+              --sync-only             Only sync the project pages (Modrinth's "body", Hangar's "page" and "pages")
 
             Configuration: mc-publish.jsonc next to the module's project.jsonc, one object for each store:
               {
@@ -54,7 +57,9 @@ public final class Main {
                 "github":     { }
               }
               A store's type is its "type", else its name. Every store also takes "enabled", "name" (the version's
-              title; {version} and {module} are filled in), "changelog", "token" and "api".
+              title; {version} and {module} are filled in), "optional" (its failure does not fail the run), "changelog",
+              "token" and "api". Loaders and versions that are not given come from the API the module compiles against
+              (paper-api, velocity-api, …) and from its plugin.yml, paper-plugin.yml or velocity-plugin.json.
 
             Tokens (environment): MC_PUBLISH_<STORE>_TOKEN for the store of that name, or the variable named in its
             "token", or MODRINTH_TOKEN, HANGAR_KEY, VOXELSHOP_KEY, CURSEFORGE_TOKEN, GITHUB_TOKEN.
@@ -98,14 +103,15 @@ public final class Main {
      * @param file          the file to upload instead of the built jar, or null
      * @param changelog     the changelog given, or null
      * @param changelogFile the changelog's file given, or null
+     * @param syncOnly      only sync project pages
      */
     record Options(List<String> stores, List<String> modules, boolean dryRun, boolean build, Boolean bundle, Path file,
-                   String changelog, Path changelogFile) {
+                   String changelog, Path changelogFile, boolean syncOnly) {
     }
 
     static Options parse(List<String> args) {
         List<String> stores = new ArrayList<>(), modules = new ArrayList<>();
-        boolean dry = false, build = true;
+        boolean dry = false, build = true, syncOnly = false;
         Boolean bundle = null;
         Path file = null, changelogFile = null;
         String changelog = null;
@@ -116,6 +122,7 @@ public final class Main {
             switch (option) {
                 case "--dry-run", "-n" -> dry = true;
                 case "--no-build" -> build = false;
+                case "--sync-only" -> syncOnly = true;
                 case "--bundle" -> bundle = true;
                 case "--no-bundle" -> bundle = false;
                 case "--module", "-m", "--file", "--changelog", "--changelog-file" -> {
@@ -139,7 +146,7 @@ public final class Main {
         }
         if (changelog != null && changelogFile != null)
             throw new McPublishException("Give --changelog or --changelog-file, not both");
-        return new Options(stores, modules, dry, build, bundle, file, changelog, changelogFile);
+        return new Options(stores, modules, dry, build, bundle, file, changelog, changelogFile, syncOnly);
     }
 
     /**
@@ -154,12 +161,13 @@ public final class Main {
     /**
      * The outcome of one store.
      *
-     * @param module  the module
-     * @param store   the store's name
-     * @param ok      whether it was published
-     * @param message where it can be seen, or what went wrong
+     * @param module   the module
+     * @param store    the store's name
+     * @param ok       whether it was published
+     * @param optional whether its failure leaves the exit code alone ("optional": true)
+     * @param message  where it can be seen, or what went wrong
      */
-    record Outcome(String module, String store, boolean ok, String message) {
+    record Outcome(String module, String store, boolean ok, boolean optional, String message) {
     }
 
     static int run(List<String> args, UnaryOperator<String> env) {
@@ -178,8 +186,8 @@ public final class Main {
         List<Target> targets = targets(project, o);
         checkStoreNames(targets, o);
 
-        if (o.build() && o.file() == null && !o.dryRun()) {
-            boolean bundle = targets.stream().anyMatch(t -> bundle(t.module(), o));
+        if (o.build() && !o.syncOnly() && !o.dryRun()) {
+            boolean bundle = project.modules().stream().anyMatch(m -> bundle(m, o));
             List<String> cmd = bundle ? List.of(jpm, "build", "--bundle") : List.of(jpm, "build");
             step("Building", "with jpm " + String.join(" ", cmd.subList(1, cmd.size())));
             build(dir, cmd);
@@ -188,7 +196,7 @@ public final class Main {
         Http http = new Http();
         Store.Context context = new Store.Context(http, env, new GameVersions(http, or(env.apply("MC_PUBLISH_MINECRAFT_VERSIONS"), GameVersions.MANIFEST)));
         List<Outcome> outcomes = new ArrayList<>();
-        for (Target t : targets) outcomes.addAll(publish(t, o, context));
+        for (Target t : targets) outcomes.addAll(publish(project, t, o, context));
         return report(outcomes, o.dryRun());
     }
 
@@ -196,63 +204,79 @@ public final class Main {
      * Publishes one module to its stores. A store that fails, whether its configuration is wrong or its upload is
      * refused, is reported and the next store is tried.
      */
-    static List<Outcome> publish(Target t, Options o, Store.Context context) {
+    static List<Outcome> publish(dev.jpm.api.model.Project project, Target t, Options o, Store.Context context) {
         String module = t.module().name();
         Release release;
         try {
-            release = release(t, o);
+            release = release(project, t, o);
         } catch (McPublishException e) {
             List<Outcome> outcomes = new ArrayList<>();
             for (Config.StoreConfig s : selected(t.config(), o))
-                outcomes.add(new Outcome(module, s.name(), false, e.getMessage()));
+                outcomes.add(new Outcome(module, s.name(), false, optional(s), e.getMessage()));
             return outcomes;
         }
-        return publish(release, selected(t.config(), o), o.dryRun(), context);
+        return publish(release, selected(t.config(), o), o.dryRun(), o.syncOnly(), context);
+    }
+
+    private static boolean optional(Config.StoreConfig s) {
+        return Boolean.TRUE.equals(s.settings().get("optional"));
     }
 
     /**
-     * Publishes a release to stores, each whatever happened to the ones before it.
+     * Publishes a release to stores, each whatever happened to the ones before it. With {@code syncOnly}, only the
+     * stores that sync pages run, and they only sync them.
      */
-    static List<Outcome> publish(Release release, List<Config.StoreConfig> stores, boolean dryRun, Store.Context context) {
+    static List<Outcome> publish(Release release, List<Config.StoreConfig> stores, boolean dryRun, boolean syncOnly,
+                                 Store.Context context) {
         String module = release.module();
         List<Outcome> outcomes = new ArrayList<>();
         for (Config.StoreConfig s : stores) {
+            boolean optional = optional(s);
             try {
                 Store store = Store.of(s, context);
+                if (syncOnly && !store.syncsPages()) continue;
                 if (dryRun) {
-                    step("Would publish", module + " " + release.version() + " (" + release.file().getFileName() + ") to " + store.describe() + ":");
+                    step("Would " + (syncOnly ? "sync" : "publish"), module + " " + release.version()
+                            + (syncOnly ? "" : " (" + release.file().getFileName() + ")") + " to " + store.describe() + ":");
                     System.out.println(indent(Jsonc.write(store.preview(release))));
                     try {
                         store.token();
                     } catch (McPublishException e) {
                         step("Note", e.getMessage());
                     }
-                    outcomes.add(new Outcome(module, s.name(), true, "checked"));
+                    outcomes.add(new Outcome(module, s.name(), true, optional, "checked"));
+                } else if (syncOnly) {
+                    String what = store.syncPages(release);
+                    step("Synced", s.name() + ": " + what);
+                    outcomes.add(new Outcome(module, s.name(), true, optional, what));
                 } else {
                     step("Publishing", module + " " + release.version() + " to " + store.describe());
                     String where = store.publish(release);
                     step("Published", s.name() + ": " + where);
-                    outcomes.add(new Outcome(module, s.name(), true, where));
+                    outcomes.add(new Outcome(module, s.name(), true, optional, where));
                 }
             } catch (McPublishException e) {
-                step("Failed", s.name() + ": " + e.getMessage());
-                outcomes.add(new Outcome(module, s.name(), false, e.getMessage()));
+                step("Failed", s.name() + (optional ? " (optional)" : "") + ": " + e.getMessage());
+                outcomes.add(new Outcome(module, s.name(), false, optional, e.getMessage()));
             } catch (RuntimeException e) {
-                step("Failed", s.name() + ": unexpected failure: " + e);
+                step("Failed", s.name() + (optional ? " (optional)" : "") + ": unexpected failure: " + e);
                 if (context.env().apply("JPM_VERBOSE") != null) e.printStackTrace(System.err);
-                outcomes.add(new Outcome(module, s.name(), false, "unexpected failure: " + e));
+                outcomes.add(new Outcome(module, s.name(), false, optional, "unexpected failure: " + e));
             }
         }
         return outcomes;
     }
 
     static int report(List<Outcome> outcomes, boolean dryRun) {
-        long failed = outcomes.stream().filter(x -> !x.ok()).count();
-        if (outcomes.size() > 1 || failed > 0) {
+        if (outcomes.isEmpty())
+            throw new McPublishException("Nothing to sync: no store has pages (Modrinth's \"body\", Hangar's \"page\" or \"pages\")");
+        long failed = outcomes.stream().filter(x -> !x.ok() && !x.optional()).count();
+        if (outcomes.size() > 1 || outcomes.stream().anyMatch(x -> !x.ok())) {
             System.err.println();
             for (Outcome x : outcomes) {
                 String first = x.message().lines().findFirst().orElse("");
-                System.err.println((x.ok() ? "  ok      " : "  FAILED  ") + x.module() + " -> " + x.store() + ": " + first);
+                String state = x.ok() ? "  ok      " : x.optional() ? "  failed  " : "  FAILED  ";
+                System.err.println(state + x.module() + " -> " + x.store() + (!x.ok() && x.optional() ? " (optional)" : "") + ": " + first);
             }
         }
         if (failed > 0) {
@@ -332,10 +356,10 @@ public final class Main {
         return jar.resolveSibling(name.substring(0, name.length() - ".jar".length()) + "-bundle.jar");
     }
 
-    static Release release(Target t, Options o) {
+    static Release release(dev.jpm.api.model.Project project, Target t, Options o) {
         dev.jpm.api.model.Module m = t.module();
         Path file = jar(m, o);
-        if (!Files.isRegularFile(file) && !o.dryRun())
+        if (!Files.isRegularFile(file) && !o.dryRun() && !o.syncOnly())
             throw new McPublishException(file + " does not exist" + (o.file() == null ? "; run `jpm build" + (bundle(m, o) ? " --bundle" : "") + "` (or drop --no-build)" : ""));
         String changelog = o.changelog();
         if (changelog == null && o.changelogFile() != null) {
@@ -347,7 +371,17 @@ public final class Main {
         }
         if (changelog == null) changelog = Changelog.entry(m.dir().resolve("CHANGELOG.md"), m.version());
         if (changelog == null) changelog = "";
-        return new Release(m.name(), m.version(), changelog.strip(), file);
+        Map<String, String> dependencies = new LinkedHashMap<>();
+        for (dev.jpm.api.model.Dependency d : m.dependencies())
+            dependencies.put(d.key(), d.resolved() != null ? d.resolved() : d.spec());
+        Detected detected = Detected.from(dependencies, m.folders() == null ? List.of() : m.folders().resources());
+        Options built = new Options(List.of(), List.of(), false, true, o.bundle(), null, null, null, false);
+        Function<String, Path> jars = name -> {
+            for (dev.jpm.api.model.Module other : project.modules())
+                if (other.name().equals(name)) return jar(other, built);
+            throw new McPublishException("No module named \"" + name + "\" (\"module\" in " + Config.FILE + ")");
+        };
+        return new Release(m.name(), m.version(), changelog.strip(), file, m.dir(), detected, jars);
     }
 
     static dev.jpm.api.model.Project load(String jpm, Path dir) {

@@ -1,5 +1,8 @@
 package dev.jpm.mcpublish;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -11,10 +14,11 @@ import java.util.function.UnaryOperator;
  */
 public abstract class Store {
     /**
-     * The keys every store takes: "type", "enabled", "name" (the version's title), "changelog", "token" (the
-     * environment variable with the token) and "api" (the store's API, for a staging server or a mirror).
+     * The keys every store takes: "type", "enabled", "optional" (its failure does not fail the run), "name" (the
+     * version's title), "changelog", "token" (the environment variable with the token) and "api" (the store's API,
+     * for a staging server or a mirror).
      */
-    public static final Set<String> COMMON_KEYS = Set.of("type", "enabled", "name", "changelog", "token", "api");
+    public static final Set<String> COMMON_KEYS = Set.of("type", "enabled", "optional", "name", "changelog", "token", "api");
 
     /**
      * The store types, by "type".
@@ -104,6 +108,23 @@ public abstract class Store {
     public abstract Map<String, Object> preview(Release release);
 
     /**
+     * @return whether it syncs project pages ("body" on Modrinth, "pages" on Hangar)
+     */
+    public boolean syncsPages() {
+        return false;
+    }
+
+    /**
+     * Syncs the project pages, without uploading a version: {@code --sync-only}.
+     *
+     * @param release the release, for the paths of the pages
+     * @return what was synced
+     */
+    public String syncPages(Release release) {
+        throw new McPublishException(describe() + " has no pages to sync");
+    }
+
+    /**
      * Uploads a release.
      *
      * @param release the release
@@ -148,6 +169,21 @@ public abstract class Store {
     protected String env(String name) {
         String v = context.env().apply(name);
         return v == null || v.isBlank() ? null : v;
+    }
+
+    /**
+     * @param release the release
+     * @param key     a key with paths, relative to the module's folder
+     * @return the files, which must exist
+     */
+    protected List<Path> files(Release release, String key) {
+        List<Path> out = new ArrayList<>();
+        for (String p : config.strings(key)) {
+            Path file = release.path(p);
+            if (!Files.isRegularFile(file)) throw config.error("\"" + key + "\": " + file + " does not exist");
+            out.add(file);
+        }
+        return out;
     }
 
     /**

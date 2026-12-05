@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -86,7 +87,13 @@ class McPublishTest {
     Release release(String version) throws IOException {
         Path jar = dir.resolve("plugin-" + version + ".jar");
         Files.write(jar, "PK-jar-bytes".getBytes(StandardCharsets.UTF_8));
-        return new Release("plugin", version, "### Patch Changes\n\n- Fix `a` bug", jar);
+        return release(version, Detected.NONE);
+    }
+
+    Release release(String version, Detected detected) throws IOException {
+        Path jar = dir.resolve("plugin-" + version + ".jar");
+        if (!Files.exists(jar)) Files.write(jar, "PK-jar-bytes".getBytes(StandardCharsets.UTF_8));
+        return new Release("plugin", version, "### Patch Changes\n\n- Fix `a` bug", jar, dir, detected, name -> dir.resolve(name + ".jar"));
     }
 
     Config config(String jsonc) {
@@ -107,6 +114,7 @@ class McPublishTest {
     void aFailingStoreDoesNotStopTheOthers() throws IOException {
         env.put("MODRINTH_TOKEN", "mr");
         env.put("VOXELSHOP_KEY", "vs");
+        routes.put("GET /modrinth/v2/project/p", c -> ok("{ \"id\": \"PID\" }"));
         routes.put("POST /modrinth/v2/version", c -> new Object[]{500, "{\"error\": \"down\"}"});
         routes.put("POST /voxel/doPostUpdate", c -> ok("{ \"response\": { \"upload\": { \"url\": \"" + url + "/voxel/put\" } } }"));
         routes.put("PUT /voxel/put", c -> ok(""));
@@ -117,7 +125,7 @@ class McPublishTest {
                   "unknown-store": { "project": "x" },
                   "voxelshop": { "api": "$URL/voxel", "resource": "42" }
                 }""");
-        List<Main.Outcome> outcomes = Main.publish(release("1.0.0"), c.stores(), false, context());
+        List<Main.Outcome> outcomes = Main.publish(release("1.0.0"), c.stores(), false, false, context());
         assertEquals(List.of("modrinth", "hangar", "unknown-store", "voxelshop"), outcomes.stream().map(Main.Outcome::store).toList());
         assertEquals(List.of(false, false, false, true), outcomes.stream().map(Main.Outcome::ok).toList());
         assertTrue(outcomes.get(0).message().contains("HTTP 500"), outcomes.get(0).message());
@@ -129,26 +137,28 @@ class McPublishTest {
     @Test
     void modrinthCreatesAVersionWithTheJar() throws IOException {
         env.put("MC_PUBLISH_MODRINTH_TOKEN", "secret");
+        routes.put("GET /modrinth/v2/project/my-plugin", c -> ok("{ \"id\": \"PID\" }"));
+        routes.put("GET /modrinth/v2/project/luckperms", c -> ok("{ \"id\": \"LP\" }"));
         routes.put("POST /modrinth/v2/version", c -> ok("{ \"id\": \"abc\", \"project_id\": \"PID\" }"));
         Config c = config("""
                 { "modrinth": { "api": "$URL/modrinth", "project": "my-plugin", "loaders": ["paper", "folia"],
                                 "gameVersions": ["1.21.x", "1.20.6"], "name": "My Plugin {version}",
                                 "dependencies": [{ "project": "luckperms", "type": "optional" }] } }""");
-        List<Main.Outcome> out = Main.publish(release("2.0.0-beta.1"), c.stores(), false, context());
+        List<Main.Outcome> out = Main.publish(release("2.0.0-beta.1"), c.stores(), false, false, context());
         assertTrue(out.getFirst().ok(), out.toString());
         assertEquals("https://modrinth.com/project/PID/version/abc", out.getFirst().message());
         Call call = only("POST", "/modrinth/v2/version");
         assertEquals("secret", call.headers().get("Authorization").getFirst());
         assertTrue(call.headers().get("User-Agent").getFirst().startsWith("java-package-manager/mc-publish/"));
         Map<String, Object> data = (Map<String, Object>) Jsonc.parse(part(call.body(), "data"));
-        assertEquals("my-plugin", data.get("project_id"));
+        assertEquals("PID", data.get("project_id"));
         assertEquals("My Plugin 2.0.0-beta.1", data.get("name"));
         assertEquals("2.0.0-beta.1", data.get("version_number"));
         assertEquals("beta", data.get("version_type"));
         assertEquals(List.of("1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.20.6"), data.get("game_versions"));
         assertEquals(List.of("paper", "folia"), data.get("loaders"));
         assertEquals("### Patch Changes\n\n- Fix `a` bug", data.get("changelog"));
-        assertEquals(List.of(Map.of("project_id", "luckperms", "dependency_type", "optional")), data.get("dependencies"));
+        assertEquals(List.of(Map.of("project_id", "LP", "dependency_type", "optional")), data.get("dependencies"));
         assertEquals("PK-jar-bytes", part(call.body(), "file"));
         assertTrue(call.body().contains("filename=\"plugin-2.0.0-beta.1.jar\""));
     }
@@ -162,11 +172,11 @@ class McPublishTest {
                 { "hangar": { "api": "$URL/hangar", "project": "MyPlugin",
                               "platforms": { "paper": ["1.20.6..latest"], "velocity": ["3.4"] },
                               "dependencies": [{ "name": "Vault", "required": false }] } }""");
-        List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), false, context());
+        List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), false, false, context());
         assertTrue(out.getFirst().ok(), out.toString());
         assertEquals("/hangar/authenticate?apiKey=key%2Fwith%2Bchars", only("POST", "/hangar/authenticate").path());
         Call upload = only("POST", "/hangar/projects/MyPlugin/upload");
-        assertEquals("Bearer jwt", upload.headers().get("Authorization").getFirst());
+        assertEquals("jwt", upload.headers().get("Authorization").getFirst());
         Map<String, Object> v = (Map<String, Object>) Jsonc.parse(part(upload.body(), "versionUpload"));
         assertEquals("1.0.0", v.get("version"));
         assertEquals("Release", v.get("channel"));
@@ -183,7 +193,7 @@ class McPublishTest {
         routes.put("POST /voxel/doPostUpdate", c -> ok("{ \"response\": { \"upload\": { \"url\": \"" + url + "/voxel/put\" } } }"));
         routes.put("PUT /voxel/put", c -> new Object[]{204, ""});
         Config c = config("{ \"voxelshop\": { \"api\": \"$URL/voxel\", \"resource\": 42 } }");
-        List<Main.Outcome> out = Main.publish(release("1.1.0-SNAPSHOT"), c.stores(), false, context());
+        List<Main.Outcome> out = Main.publish(release("1.1.0-SNAPSHOT"), c.stores(), false, false, context());
         assertTrue(out.getFirst().ok(), out.toString());
         Map<String, Object> body = (Map<String, Object>) Jsonc.parse(only("POST", "/voxel/doPostUpdate").body());
         assertEquals("old-key", body.get("api_key"));
@@ -206,7 +216,7 @@ class McPublishTest {
         Config c = config("""
                 { "curseforge": { "api": "$URL/cf", "project": 123, "gameVersions": ["1.21.3..1.21.4"], "loaders": ["paper"], "java": 21,
                                   "relations": [{ "slug": "vault" }] } }""");
-        List<Main.Outcome> out = Main.publish(release("3.0.0"), c.stores(), false, context());
+        List<Main.Outcome> out = Main.publish(release("3.0.0"), c.stores(), false, false, context());
         assertTrue(out.getFirst().ok(), out.toString());
         Call upload = only("POST", "/cf/api/projects/123/upload-file");
         assertEquals("cf", upload.headers().get("X-api-token").getFirst());
@@ -223,7 +233,7 @@ class McPublishTest {
         routes.put("GET /cf/api/game/version-types", c -> ok("[ { \"id\": 1, \"slug\": \"minecraft-1-21\" } ]"));
         routes.put("GET /cf/api/game/versions", c -> ok("[]"));
         Config c = config("{ \"curseforge\": { \"api\": \"$URL/cf\", \"project\": \"123\", \"gameVersions\": [\"1.21.4\"] } }");
-        Main.Outcome out = Main.publish(release("3.0.0"), c.stores(), false, context()).getFirst();
+        Main.Outcome out = Main.publish(release("3.0.0"), c.stores(), false, false, context()).getFirst();
         assertFalse(out.ok());
         assertTrue(out.message().contains("no minecraft/bukkit version named \"1.21.4\""), out.message());
     }
@@ -236,7 +246,7 @@ class McPublishTest {
                 "{ \"upload_url\": \"" + url + "/up/assets{?name,label}\", \"html_url\": \"https://github.com/me/plugin/releases/tag/1.0.0\" }"});
         routes.put("POST /up/assets", c -> new Object[]{201, "{}"});
         Config c = config("{ \"github\": { \"api\": \"$URL/gh\" } }");
-        List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), false, context());
+        List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), false, false, context());
         assertTrue(out.getFirst().ok(), out.toString());
         assertEquals("https://github.com/me/plugin/releases/tag/1.0.0", out.getFirst().message());
         only("GET", "/gh/repos/me/plugin/releases/tags/1.0.0");
@@ -254,7 +264,7 @@ class McPublishTest {
         Config c = config("""
                 { "modrinth": { "project": "p", "loaders": ["paper"], "gameVersions": ["latest"] },
                   "github": { "repository": "me/plugin" } }""");
-        List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), true, context());
+        List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), true, false, context());
         assertTrue(out.stream().allMatch(Main.Outcome::ok), out.toString());
         assertTrue(calls.isEmpty(), calls.toString());
         assertEquals(0, Main.report(out, true));
@@ -383,6 +393,12 @@ class McPublishTest {
             Set<String> keys = new TreeSet<>(Store.keys(type));
             keys.addAll(Store.COMMON_KEYS);
             assertEquals(keys, new TreeSet<>(((Map<String, Object>) def.get("properties")).keySet()), type);
+            if (type.equals("hangar")) {
+                Map<String, Object> paper = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) def
+                        .get("properties")).get("platforms")).get("properties")).get("paper");
+                Map<String, Object> object = (Map<String, Object>) ((List<Object>) paper.get("anyOf")).get(1);
+                assertEquals(new TreeSet<>(Hangar.PLATFORM_KEYS), new TreeSet<>(((Map<String, Object>) object.get("properties")).keySet()));
+            }
             assertTrue(((Map<String, Object>) schema.get("properties")).containsKey(type), type);
         }
     }
@@ -405,6 +421,166 @@ class McPublishTest {
         }
         assertTrue(checked >= 7, "checked " + checked);
         assertEquals(new TreeSet<>(Store.TYPES), types, "the README has an example of every store");
+    }
+
+    @Test
+    void modrinthResolvesVersionNumbersUploadsMoreFilesAndSyncsTheBody() throws IOException {
+        env.put("MODRINTH_TOKEN", "t");
+        Files.writeString(dir.resolve("README.md"), "# Plugin\n<!-- modrinth_exclude.start -->\nbadges\n<!-- modrinth_exclude.end -->\nText\n");
+        Files.writeString(dir.resolve("plugin-1.0.0-sources.jar"), "sources");
+        routes.put("GET /mr/v2/project/p", c -> ok("{ \"id\": \"PID\" }"));
+        routes.put("GET /mr/v2/project/sodium/version/mc1.19.3-0.4.8", c -> ok("{ \"id\": \"VID\", \"project_id\": \"SOD\" }"));
+        routes.put("POST /mr/v2/version", c -> ok("{ \"id\": \"abc\" }"));
+        routes.put("PATCH /mr/v2/project/PID", c -> new Object[]{204, ""});
+        Config c = config("""
+                { "modrinth": { "api": "$URL/mr", "project": "p", "body": "README.md",
+                                "additionalFiles": ["plugin-{version}-sources.jar"],
+                                "dependencies": [{ "project": "sodium", "version": "mc1.19.3-0.4.8", "type": "optional" }] } }""");
+        Detected paper = new Detected(Set.of("paper"), "1.21.4", Map.of("paper", "1.21.4"));
+        Main.Outcome out = Main.publish(release("1.0.0", paper), c.stores(), false, false, context()).getFirst();
+        assertTrue(out.ok(), out.toString());
+        assertTrue(out.message().endsWith("(and synced the body)"), out.message());
+        Call version = only("POST", "/mr/v2/version");
+        Map<String, Object> data = (Map<String, Object>) Jsonc.parse(part(version.body(), "data"));
+        assertEquals(List.of("file", "file-1"), data.get("file_parts"));
+        assertEquals(List.of("paper"), data.get("loaders"));
+        assertEquals(List.of("1.21.4"), data.get("game_versions"));
+        assertEquals(List.of(Map.of("project_id", "SOD", "version_id", "VID", "dependency_type", "optional")), data.get("dependencies"));
+        assertEquals("sources", part(version.body(), "file-1"));
+        Map<String, Object> body = (Map<String, Object>) Jsonc.parse(only("PATCH", "/mr/v2/project/PID").body());
+        assertEquals("# Plugin\nText\n", body.get("body"));
+    }
+
+    @Test
+    void aFailedBodySyncSaysTheVersionIsPublished() throws IOException {
+        env.put("MODRINTH_TOKEN", "t");
+        Files.writeString(dir.resolve("README.md"), "x");
+        routes.put("GET /mr/v2/project/p", c -> ok("{ \"id\": \"PID\" }"));
+        routes.put("POST /mr/v2/version", c -> ok("{ \"id\": \"abc\" }"));
+        routes.put("PATCH /mr/v2/project/PID", c -> new Object[]{401, "{}"});
+        Config c = config("{ \"modrinth\": { \"api\": \"$URL/mr\", \"project\": \"p\", \"body\": \"README.md\", \"loaders\": [\"paper\"], \"gameVersions\": [\"1.21.4\"] } }");
+        Main.Outcome out = Main.publish(release("1.0.0"), c.stores(), false, false, context()).getFirst();
+        assertFalse(out.ok());
+        assertTrue(out.message().startsWith("the version is published (https://modrinth.com/project/PID/version/abc), but syncing"), out.message());
+    }
+
+    @Test
+    void modrinthNamesAProjectItDoesNotHave() throws IOException {
+        env.put("MODRINTH_TOKEN", "t");
+        Config c = config("{ \"modrinth\": { \"api\": \"$URL/mr\", \"project\": \"nope\", \"loaders\": [\"paper\"], \"gameVersions\": [\"1.21.4\"] } }");
+        Main.Outcome out = Main.publish(release("1.0.0"), c.stores(), false, false, context()).getFirst();
+        assertEquals("Modrinth has no project \"nope\"", out.message());
+    }
+
+    @Test
+    void syncOnlySyncsPagesAndUploadsNothing() throws IOException {
+        env.put("MODRINTH_TOKEN", "t");
+        env.put("HANGAR_KEY", "k");
+        Files.writeString(dir.resolve("README.md"), "# Plugin\n<!-- store_exclude.start -->x<!-- store_exclude.end -->\n<!-- hangar_exclude.start -->h<!-- hangar_exclude.end -->\n");
+        Files.writeString(dir.resolve("commands.md"), "/plugin");
+        routes.put("GET /mr/v2/project/p", c -> ok("{ \"id\": \"PID\" }"));
+        routes.put("PATCH /mr/v2/project/PID", c -> new Object[]{204, ""});
+        routes.put("POST /hangar/authenticate", c -> ok("{ \"token\": \"jwt\" }"));
+        routes.put("PATCH /hangar/pages/edit/MyPlugin", c -> ok(""));
+        Config c = config("""
+                { "modrinth": { "api": "$URL/mr", "project": "p", "body": "README.md" },
+                  "hangar": { "api": "$URL/hangar", "project": "MyPlugin", "page": "README.md", "pages": { "Commands": "commands.md" } },
+                  "github": { "repository": "me/plugin" } }""");
+        List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), false, true, context());
+        assertEquals(List.of("modrinth", "hangar"), out.stream().map(Main.Outcome::store).toList());
+        assertTrue(out.stream().allMatch(Main.Outcome::ok), out.toString());
+        assertTrue(calls.stream().noneMatch(x -> x.method().equals("POST") && !x.path().startsWith("/hangar/authenticate")), calls.toString());
+        List<Call> pages = calls.stream().filter(x -> x.path().equals("/hangar/pages/edit/MyPlugin")).toList();
+        assertEquals(2, pages.size());
+        assertEquals(Map.of("path", "", "content", "# Plugin\n"), Jsonc.parse(pages.get(0).body()));
+        assertEquals(Map.of("path", "Commands", "content", "/plugin\n"), Jsonc.parse(pages.get(1).body()));
+        assertEquals("jwt", pages.get(0).headers().get("Authorization").getFirst());
+    }
+
+    @Test
+    void hangarUploadsAJarForEachPlatformWithItsOwnDependencies() throws IOException {
+        env.put("HANGAR_KEY", "k");
+        Files.writeString(dir.resolve("velocity.jar"), "velocity-jar");
+        routes.put("POST /hangar/authenticate", c -> ok("{ \"token\": \"jwt\" }"));
+        routes.put("POST /hangar/projects/MyPlugin/upload", c -> ok("{}"));
+        Config c = config("""
+                { "hangar": { "api": "$URL/hangar", "project": "MyPlugin", "dependencies": [{ "name": "Shared" }],
+                              "platforms": {
+                                "paper": { "dependencies": [{ "name": "Vault", "required": false }] },
+                                "velocity": { "versions": ["3.4"], "module": "velocity" },
+                                "waterfall": { "versions": ["1.21"], "url": "https://example.com/{version}.jar" } } } }""");
+        Detected found = new Detected(Set.of("paper"), "1.21.4", Map.of("paper", "1.21.4"));
+        Main.Outcome out = Main.publish(release("1.0.0", found), c.stores(), false, false, context()).getFirst();
+        assertTrue(out.ok(), out.toString());
+        Call upload = only("POST", "/hangar/projects/MyPlugin/upload");
+        Map<String, Object> v = (Map<String, Object>) Jsonc.parse(part(upload.body(), "versionUpload"));
+        assertEquals(Map.of("PAPER", List.of("1.21.4"), "VELOCITY", List.of("3.4"), "WATERFALL", List.of("1.21")), v.get("platformDependencies"));
+        assertEquals(List.of(Map.of("platforms", List.of("WATERFALL"), "externalUrl", "https://example.com/1.0.0.jar"),
+                Map.of("platforms", List.of("PAPER")), Map.of("platforms", List.of("VELOCITY"))), v.get("files"));
+        Map<String, Object> deps = (Map<String, Object>) v.get("pluginDependencies");
+        assertEquals(List.of(Map.of("name", "Shared", "required", true), Map.of("name", "Vault", "required", false)), deps.get("PAPER"));
+        assertEquals(List.of(Map.of("name", "Shared", "required", true)), deps.get("VELOCITY"));
+        Matcher files = Pattern.compile("name=\"files\"; filename=\"([^\"]+)\"").matcher(upload.body());
+        List<String> names = new ArrayList<>();
+        while (files.find()) names.add(files.group(1));
+        assertEquals(List.of("plugin-1.0.0.jar", "velocity.jar"), names);
+    }
+
+    @Test
+    void hangarTakesPlatformsFromTheModule() throws IOException {
+        Config c = config("{ \"hangar\": { \"project\": \"MyPlugin\" } }");
+        Detected found = new Detected(Set.of("paper", "velocity"), "1.21.4", new LinkedHashMap<>(Map.of("paper", "1.21.4")));
+        Map<String, Object> v = Store.of(c.stores().getFirst(), context()).preview(release("1.0.0", found));
+        assertEquals(Map.of("PAPER", List.of("1.21.4")), v.get("platformDependencies"));
+        McPublishException none = assertThrows(McPublishException.class, () -> Store.of(c.stores().getFirst(), context()).preview(release("1.0.0")));
+        assertTrue(none.getMessage().contains("\"platforms\" is required"), none.getMessage());
+    }
+
+    @Test
+    void gitHubAttachesAdditionalFiles() throws IOException {
+        env.put("GITHUB_TOKEN", "gh");
+        Files.writeString(dir.resolve("extra.zip"), "zip");
+        routes.put("GET /gh/repos/me/plugin/releases/tags/1.0.0", c -> ok("{ \"upload_url\": \"" + url + "/up/assets{?name,label}\" }"));
+        routes.put("POST /up/assets", c -> new Object[]{201, "{}"});
+        Config c = config("{ \"github\": { \"api\": \"$URL/gh\", \"repository\": \"me/plugin\", \"additionalFiles\": [\"extra.zip\"] } }");
+        Main.Outcome out = Main.publish(release("1.0.0"), c.stores(), false, false, context()).getFirst();
+        assertTrue(out.ok(), out.toString());
+        assertEquals(List.of("/up/assets?name=plugin-1.0.0.jar", "/up/assets?name=extra.zip"),
+                calls.stream().filter(x -> x.path().startsWith("/up/")).map(Call::path).toList());
+        Config missing = config("{ \"github\": { \"repository\": \"me/plugin\", \"additionalFiles\": [\"nope.zip\"] } }");
+        assertFalse(Main.publish(release("1.0.0"), missing.stores(), false, false, context()).getFirst().ok());
+    }
+
+    @Test
+    void optionalStoresDoNotFailTheRun() throws IOException {
+        Config c = config("""
+                { "modrinth": { "project": "p", "optional": true },
+                  "github": { "repository": "me/plugin", "api": "$URL/gh", "token": "NONE" } }""");
+        List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), false, false, context());
+        assertEquals(List.of(false, false), out.stream().map(Main.Outcome::ok).toList());
+        assertEquals(1, Main.report(out, false));
+        assertEquals(0, Main.report(out.subList(0, 1), false));
+    }
+
+    @Test
+    void detectsLoadersAndVersionsFromTheApiAndDescriptors() throws IOException {
+        Path res = Files.createDirectories(dir.resolve("res"));
+        Detected paper = Detected.from(Map.of("io.papermc.paper:paper-api", "1.21.4-R0.1-SNAPSHOT"), List.of(res));
+        assertEquals(Set.of("paper"), paper.loaders());
+        assertEquals("1.21.4", paper.minecraft());
+        assertEquals(Map.of("paper", "1.21.4"), paper.platforms());
+        assertEquals("26.3", Detected.from(Map.of("ext:paperweight/server", "26.3.build.257-stable"), List.of()).minecraft());
+        Files.writeString(res.resolve("plugin.yml"), "name: X\nfolia-supported: true\n");
+        Files.writeString(res.resolve("velocity-plugin.json"), "{}");
+        Detected both = Detected.from(new LinkedHashMap<>(Map.of("org.spigotmc:spigot-api", "1.20.6-R0.1-SNAPSHOT")), List.of(res));
+        assertEquals(List.of("spigot", "folia", "velocity"), List.copyOf(both.loaders()));
+        assertEquals("1.20.6", both.minecraft());
+        assertTrue(both.platforms().containsKey("velocity"));
+        Detected velocity = Detected.from(Map.of("com.velocitypowered:velocity-api", "3.4.0-SNAPSHOT"), List.of());
+        assertEquals(Map.of("velocity", "3.4"), velocity.platforms());
+        assertNull(velocity.minecraft());
+        Detected bare = Detected.from(Map.of(), List.of(res));
+        assertEquals(List.of("bukkit", "folia", "velocity"), List.copyOf(bare.loaders()));
     }
 
     /**

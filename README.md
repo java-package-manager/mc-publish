@@ -13,7 +13,9 @@ Each store is tried whatever happened to the others: when one refuses the upload
 the rest are still published, and `jpm mc-publish` reports every outcome and exits with 1 at the end.
 
 The uploads follow [MCReleaser](https://github.com/HSGamer/MCReleaser)'s, configured in a file instead of
-environment variables. It is a jpm extension: jpm runs `jpm mc-publish` as `jpm-mc-publish`, and it reads the project
+environment variables, with what the Gradle plugins of Modrinth ([Minotaur](https://github.com/modrinth/minotaur)) and
+Hangar ([hangar-publish-plugin](https://github.com/HangarMC/hangar-publish-plugin)) add: loaders and versions found
+in the project, synced project pages, more files, and a jar for each Hangar platform. It is a jpm extension: jpm runs `jpm mc-publish` as `jpm-mc-publish`, and it reads the project
 through jpm's protocol (`jpm api`). Its one dependency is jpm's client, `dev.jpm:jpm-api`.
 
 ## Install
@@ -32,6 +34,7 @@ or for every project on your machine with `jpm add -g github:java-package-manage
 jpm mc-publish                  # build, then publish to every store in mc-publish.jsonc
 jpm mc-publish modrinth hangar  # only these stores
 jpm mc-publish --dry-run        # check the configuration and show what each store would get
+jpm mc-publish --sync-only      # only update the project pages from README.md and co.
 ```
 
 ```
@@ -43,6 +46,7 @@ store                    A store's name in mc-publish.jsonc. Without one: every 
 --file <path>            Upload this file instead of the jar of jpm build
 --changelog <text>       The changelog (default: this version's entry in CHANGELOG.md)
 --changelog-file <path>  Read the changelog from this Markdown file
+--sync-only              Only sync the project pages (Modrinth's "body", Hangar's "page" and "pages")
 ```
 
 What is uploaded:
@@ -58,6 +62,21 @@ What is uploaded:
   voxel.shop gets it as HTML, the others as Markdown.
 
 In a workspace, each module with an `mc-publish.jsonc` next to its `project.jsonc` is published.
+
+### Loaders and versions
+
+Loaders, Minecraft versions and Hangar platforms that a store's object does not give are taken from the module,
+as Minotaur takes them from the Gradle plugins:
+
+- the API it compiles against, and its version: `io.papermc.paper:paper-api` `1.21.4-R0.1-SNAPSHOT` gives the
+  loader `paper`, Minecraft `1.21.4` and the Hangar platform `paper`. The same goes for jpm-paperweight
+  (`ext:paperweight/server`), `folia-api`, `purpur-api`, `spigot-api`, `bukkit`, `velocity-api` (Hangar's `velocity`
+  with its version, such as `3.4`), `waterfall-api`, `bungeecord-api` and `spongeapi`;
+- its descriptors in the resources: `paper-plugin.yml` (`paper`), `plugin.yml` (`bukkit`, unless an API says more),
+  `folia-supported: true` in either (`folia`), `velocity-plugin.json` (`velocity`) and `bungee.yml` (`bungeecord`).
+
+The Minecraft version found is the one the API is built for; a plugin that runs on more gives `"gameVersions"`.
+`--dry-run` shows what was found.
 
 ## Configuration
 
@@ -80,6 +99,7 @@ Every store also takes:
 |---|---|
 | `"type"` | The store's type when its name is not one: `modrinth`, `hangar`, `voxelshop`, `curseforge`, `bukkitdev`, `github` |
 | `"enabled"` | `false` leaves the store out, unless it is named on the command line |
+| `"optional"` | `true`: when the store fails, the run still succeeds (as Minotaur's `failSilently`); the failure is reported |
 | `"name"` | The version's title; `{version}` and `{module}` are filled in (default: the version) |
 | `"changelog"` | A changelog for this store only |
 | `"token"` | The environment variable with the token, if not the usual one (see [Tokens](#tokens)) |
@@ -95,20 +115,34 @@ versions, from Mojang's version list.
 {
   "modrinth": {
     "project": "my-plugin",                        // the project's slug or ID
-    "loaders": ["paper", "purpur", "folia"],
-    "gameVersions": ["1.20.6..latest"],
+    "loaders": ["paper", "purpur", "folia"],       // default: found in the module
+    "gameVersions": ["1.20.6..latest"],            // default: found in the module
     "name": "My Plugin {version}",
     "versionType": "release",                      // release, beta or alpha (default: from the version)
     "featured": true,
     "dependencies": [
-      { "project": "luckperms", "type": "optional" } // required (default), optional, incompatible or embedded
-    ]
+      { "project": "luckperms", "type": "optional" },     // required (default), optional, incompatible or embedded
+      { "project": "sodium", "version": "mc1.19.3-0.4.8" } // a version of a project, by its number
+    ],
+    "additionalFiles": ["dist/{module}-{version}-sources.jar"], // more files, next to the jar
+    "body": "README.md"                            // sync the project's description from this file
   }
 }
 ```
 
-Token: a [personal access token](https://modrinth.com/settings/pats) with the *Create versions* scope, in
-`MODRINTH_TOKEN`. To try it first, use the staging server: `"api": "https://staging-api.modrinth.com"`.
+A plugin that compiles against paper-api needs only `{ "modrinth": { "project": "my-plugin" } }` (see
+[Loaders and versions](#loaders-and-versions)). Slugs are looked up, as Modrinth's API takes IDs; a dependency
+with only `"version"` takes the version's ID.
+
+`"body"` replaces the project's description after the version is published (or with `--sync-only`), as
+Minotaur's `modrinthSyncBody` does: what is between `<!-- modrinth_exclude.start -->` and
+`<!-- modrinth_exclude.end -->` is left out, and so is what is between `<!-- store_exclude.start -->` and
+`<!-- store_exclude.end -->` (for every store). A description cannot be restored once replaced: check it with
+`--dry-run` first.
+
+Token: a [personal access token](https://modrinth.com/settings/pats) with the *Create versions* scope (and *Write
+projects* for `"body"`), in `MODRINTH_TOKEN`. To try it first, use the staging server:
+`"api": "https://staging-api.modrinth.com"`.
 
 ### Hangar
 
@@ -121,16 +155,44 @@ Token: a [personal access token](https://modrinth.com/settings/pats) with the *C
       "paper": ["1.20.6-1.21.4"],
       "velocity": ["3.4"]
     },
-    "dependencies": [
+    "dependencies": [                              // on every platform
       { "name": "Vault", "required": false, "externalUrl": "https://github.com/MilkBowl/Vault" }
-    ]
+    ],
+    "page": "README.md",                           // sync the main page from this file
+    "pages": { "Commands": "docs/commands.md" }    // and other pages, by their path on Hangar
   }
 }
 ```
 
-For one platform, `"platform": "paper"` (the default) with `"gameVersions": [...]` is the same as `"platforms"`.
-Token: an [API key](https://hangar.papermc.io/auth/settings/api-keys) with the *create_version* permission, in
-`HANGAR_KEY`.
+Without `"platforms"`, the platforms and their versions are found in the module (see
+[Loaders and versions](#loaders-and-versions)); for one platform, `"platform": "paper"` with
+`"gameVersions": [...]` is the same as `"platforms"`.
+
+A platform can also be an object, with its own jar and dependencies, as with hangar-publish-plugin: the module's
+jar for Paper, another module's for Velocity, and a download link for Waterfall:
+
+```jsonc
+{
+  "hangar": {
+    "project": "MyPlugin",
+    "platforms": {
+      "paper": {
+        "versions": ["1.21-1.21.4"],               // default: found in the module
+        "dependencies": [{ "name": "LuckPerms" }]  // only on Paper, besides "dependencies"
+      },
+      "velocity": { "versions": ["3.4"], "module": "velocity" }, // the jar of jpm build of the workspace module "velocity"
+      "waterfall": { "versions": ["1.21"], "url": "https://example.com/my-plugin-{version}.jar" }
+    }
+  }
+}
+```
+
+`"file"` takes a jar by its path instead. `"page"` and `"pages"` replace those pages after the version is
+published (or with `--sync-only`); the pages must exist on Hangar. What is between `<!-- hangar_exclude.start -->`
+and `<!-- hangar_exclude.end -->`, or `<!-- store_exclude.start -->` and `<!-- store_exclude.end -->`, is left out.
+
+Token: an [API key](https://hangar.papermc.io/auth/settings/api-keys) with the *create_version* permission (and
+*edit_page* for pages), in `HANGAR_KEY`.
 
 ### voxel.shop
 
@@ -152,7 +214,7 @@ Token: an API key from voxel.shop, in `VOXELSHOP_KEY` (`POLYMART_KEY` is read to
 {
   "curseforge": {
     "project": "123456",                           // the project's numeric ID
-    "gameVersions": ["1.21.x"],                    // names as CurseForge lists them, or their IDs
+    "gameVersions": ["1.21.x"],                    // names as CurseForge lists them, or IDs (default: found in the module)
     "loaders": ["Bukkit", "Paper"],
     "java": 21,
     "releaseType": "release",                      // release, beta or alpha (default: from the version)
@@ -179,7 +241,8 @@ Token: an API key from voxel.shop, in `VOXELSHOP_KEY` (`POLYMART_KEY` is read to
     "repository": "me/my-plugin",                  // default: GITHUB_REPOSITORY, set in GitHub Actions
     "tag": "{version}",                            // the release's tag (default: the version)
     "draft": false,
-    "prerelease": false                            // default: true for versions that are not releases
+    "prerelease": false,                           // default: true for versions that are not releases
+    "additionalFiles": ["dist/{module}-{version}-sources.jar"] // more assets
   }
 }
 ```

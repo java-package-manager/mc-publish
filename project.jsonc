@@ -27,7 +27,10 @@
             "argument": "text",
             "description": "The changelog (default: this version's entry in CHANGELOG.md)"
           },
-          "--changelog-file": { "argument": "path", "description": "Read the changelog from this Markdown file" }
+          "--changelog-file": { "argument": "path", "description": "Read the changelog from this Markdown file" },
+          "--sync-only": {
+            "description": "Only sync the project pages (Modrinth's \"body\", Hangar's \"page\" and \"pages\"); upload nothing"
+          }
         }
       }
     }

@@ -45,6 +45,11 @@
           "type": "boolean",
           "default": true
         },
+        "optional": {
+          "description": "true: when this store fails, the others are still published and the run does not fail",
+          "type": "boolean",
+          "default": false
+        },
         "name": {
           "description": "The version's title. {version} and {module} are filled in",
           "type": "string",
@@ -69,7 +74,7 @@
           "type": "string"
         },
         "loaders": {
-          "description": "The loaders the jar runs on",
+          "description": "The loaders the jar runs on. Default: found in the module (paper-api, velocity-api, … and plugin.yml, paper-plugin.yml, velocity-plugin.json)",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -98,7 +103,7 @@
           }
         },
         "gameVersions": {
-          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\")",
+          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\"). Default: found in the module (the Minecraft version of paper-api, spigot-api, … it compiles against)",
           "type": "array",
           "items": {
             "type": "string"
@@ -142,7 +147,7 @@
                 "type": "string"
               },
               "version": {
-                "description": "A version's ID",
+                "description": "A version's ID; with \"project\", the version number",
                 "type": "string"
               },
               "type": {
@@ -168,12 +173,21 @@
               }
             ]
           }
+        },
+        "additionalFiles": {
+          "description": "More files to upload with the jar, relative to the module's folder; {version} and {module} are filled in",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "description": "Sync the project's description from this Markdown file (relative to the module's folder) after publishing, or with --sync-only. Parts between <!-- modrinth_exclude.start --> and <!-- modrinth_exclude.end --> (or store_exclude) are left out. The token needs the Write projects scope",
+          "type": "string"
         }
       },
       "required": [
-        "project",
-        "loaders",
-        "gameVersions"
+        "project"
       ]
     },
     "hangar": {
@@ -189,6 +203,11 @@
           "description": "false leaves this store out unless it is named on the command line",
           "type": "boolean",
           "default": true
+        },
+        "optional": {
+          "description": "true: when this store fails, the others are still published and the run does not fail",
+          "type": "boolean",
+          "default": false
         },
         "name": {
           "description": "The version's title. {version} and {module} are filled in",
@@ -219,34 +238,271 @@
           "default": "Release"
         },
         "platforms": {
-          "description": "The platforms the jar runs on, each with its versions",
+          "description": "The platforms the jar runs on, each with its versions, or an object with its versions, its own jar (\"file\", \"module\" or \"url\") and its dependencies. Default: found in the module",
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
           "properties": {
             "paper": {
-              "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "minItems": 1
+              "anyOf": [
+                {
+                  "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "versions": {
+                      "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\". Default: found in the module",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    },
+                    "file": {
+                      "description": "The jar for this platform, relative to the module's folder, instead of the module's own",
+                      "type": "string"
+                    },
+                    "module": {
+                      "description": "The workspace module whose jar of jpm build is this platform's",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Where the jar for this platform is downloaded, instead of an upload",
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "dependencies": {
+                      "description": "Plugins this platform's version depends on, besides \"dependencies\"",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name"
+                        ],
+                        "properties": {
+                          "name": {
+                            "description": "The Hangar project, or any name with externalUrl",
+                            "type": "string"
+                          },
+                          "required": {
+                            "type": "boolean",
+                            "default": true
+                          },
+                          "externalUrl": {
+                            "description": "Where to get a plugin that is not on Hangar",
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "file",
+                          "module"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "file",
+                          "url"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "module",
+                          "url"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
             },
             "waterfall": {
-              "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "minItems": 1
+              "anyOf": [
+                {
+                  "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "versions": {
+                      "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\". Default: found in the module",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    },
+                    "file": {
+                      "description": "The jar for this platform, relative to the module's folder, instead of the module's own",
+                      "type": "string"
+                    },
+                    "module": {
+                      "description": "The workspace module whose jar of jpm build is this platform's",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Where the jar for this platform is downloaded, instead of an upload",
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "dependencies": {
+                      "description": "Plugins this platform's version depends on, besides \"dependencies\"",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name"
+                        ],
+                        "properties": {
+                          "name": {
+                            "description": "The Hangar project, or any name with externalUrl",
+                            "type": "string"
+                          },
+                          "required": {
+                            "type": "boolean",
+                            "default": true
+                          },
+                          "externalUrl": {
+                            "description": "Where to get a plugin that is not on Hangar",
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "file",
+                          "module"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "file",
+                          "url"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "module",
+                          "url"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
             },
             "velocity": {
-              "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "minItems": 1
+              "anyOf": [
+                {
+                  "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "versions": {
+                      "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\". Default: found in the module",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    },
+                    "file": {
+                      "description": "The jar for this platform, relative to the module's folder, instead of the module's own",
+                      "type": "string"
+                    },
+                    "module": {
+                      "description": "The workspace module whose jar of jpm build is this platform's",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Where the jar for this platform is downloaded, instead of an upload",
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "dependencies": {
+                      "description": "Plugins this platform's version depends on, besides \"dependencies\"",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name"
+                        ],
+                        "properties": {
+                          "name": {
+                            "description": "The Hangar project, or any name with externalUrl",
+                            "type": "string"
+                          },
+                          "required": {
+                            "type": "boolean",
+                            "default": true
+                          },
+                          "externalUrl": {
+                            "description": "Where to get a plugin that is not on Hangar",
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "file",
+                          "module"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "file",
+                          "url"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "module",
+                          "url"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
             }
           }
         },
@@ -292,42 +548,39 @@
               }
             }
           }
+        },
+        "page": {
+          "description": "Sync the project's main page from this Markdown file (relative to the module's folder) after publishing, or with --sync-only. Parts between <!-- hangar_exclude.start --> and <!-- hangar_exclude.end --> (or store_exclude) are left out. The key needs the edit_page permission",
+          "type": "string"
+        },
+        "pages": {
+          "description": "More pages to sync, by their path on Hangar, each with its Markdown file. The pages must exist",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [
         "project"
       ],
-      "oneOf": [
-        {
-          "required": [
-            "platforms"
-          ],
-          "not": {
-            "anyOf": [
-              {
-                "required": [
-                  "platform"
-                ]
-              },
-              {
-                "required": [
-                  "gameVersions"
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "required": [
-            "gameVersions"
-          ],
-          "not": {
+      "not": {
+        "required": [
+          "platforms"
+        ],
+        "anyOf": [
+          {
             "required": [
-              "platforms"
+              "platform"
+            ]
+          },
+          {
+            "required": [
+              "gameVersions"
             ]
           }
-        }
-      ]
+        ]
+      }
     },
     "voxelshop": {
       "title": "voxel.shop",
@@ -342,6 +595,11 @@
           "description": "false leaves this store out unless it is named on the command line",
           "type": "boolean",
           "default": true
+        },
+        "optional": {
+          "description": "true: when this store fails, the others are still published and the run does not fail",
+          "type": "boolean",
+          "default": false
         },
         "name": {
           "description": "The version's title. {version} and {module} are filled in",
@@ -396,6 +654,11 @@
           "type": "boolean",
           "default": true
         },
+        "optional": {
+          "description": "true: when this store fails, the others are still published and the run does not fail",
+          "type": "boolean",
+          "default": false
+        },
         "name": {
           "description": "The version's title. {version} and {module} are filled in",
           "type": "string",
@@ -424,7 +687,7 @@
           "pattern": "^[0-9]+$"
         },
         "gameVersions": {
-          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\"). CurseForge's version IDs work too",
+          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\"). CurseForge's version IDs work too. Default: found in the module (the Minecraft version of paper-api, spigot-api, … it compiles against)",
           "type": "array",
           "items": {
             "type": "string"
@@ -509,6 +772,11 @@
           "type": "boolean",
           "default": true
         },
+        "optional": {
+          "description": "true: when this store fails, the others are still published and the run does not fail",
+          "type": "boolean",
+          "default": false
+        },
         "name": {
           "description": "The version's title. {version} and {module} are filled in",
           "type": "string",
@@ -537,7 +805,7 @@
           "pattern": "^[0-9]+$"
         },
         "gameVersions": {
-          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\"). CurseForge's version IDs work too",
+          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\"). CurseForge's version IDs work too. Default: found in the module (the Minecraft version of paper-api, spigot-api, … it compiles against)",
           "type": "array",
           "items": {
             "type": "string"
@@ -622,6 +890,11 @@
           "type": "boolean",
           "default": true
         },
+        "optional": {
+          "description": "true: when this store fails, the others are still published and the run does not fail",
+          "type": "boolean",
+          "default": false
+        },
         "name": {
           "description": "The version's title. {version} and {module} are filled in",
           "type": "string",
@@ -659,6 +932,13 @@
         "prerelease": {
           "description": "Default: true for versions that are not releases (see \"versionType\")",
           "type": "boolean"
+        },
+        "additionalFiles": {
+          "description": "More files to attach to the release, relative to the module's folder; {version} and {module} are filled in",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

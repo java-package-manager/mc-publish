@@ -81,9 +81,19 @@ final class CurseForge extends Store {
         return m;
     }
 
+    /**
+     * "gameVersions", else the Minecraft version of the API the module compiles against.
+     */
+    private List<String> gameVersions(Release release) {
+        List<String> versions = config.strings("gameVersions");
+        if (versions.isEmpty() && release.detected().minecraft() != null)
+            return List.of(release.detected().minecraft());
+        return versions;
+    }
+
     @Override
     public Map<String, Object> preview(Release release) {
-        List<Object> names = new ArrayList<>(config.strings("gameVersions"));
+        List<Object> names = new ArrayList<>(gameVersions(release));
         names.addAll(config.strings("loaders"));
         names.addAll(config.strings("environments"));
         if (java() != null) names.add(java());
@@ -94,7 +104,7 @@ final class CurseForge extends Store {
     public String publish(Release release) {
         String token = token();
         String api = api(defaultApi());
-        List<Object> ids = new ArrayList<>(resolve(api, token));
+        List<Object> ids = new ArrayList<>(resolve(api, token, release));
         if (ids.isEmpty())
             throw config.error("no game versions: set \"gameVersions\" (and \"loaders\", \"environments\" or \"java\")");
         Http.Multipart form = new Http.Multipart().json("metadata", metadata(release, ids)).file("file", release.file());
@@ -109,7 +119,7 @@ final class CurseForge extends Store {
      * The IDs of the game versions, loaders, environments and Java version.
      */
     @SuppressWarnings("unchecked")
-    private Set<Object> resolve(String api, String token) {
+    private Set<Object> resolve(String api, String token, Release release) {
         List<Object> types = (List<Object>) context.http().send(Http.request(api + "/api/game/version-types")
                 .header("X-Api-Token", token).GET().build()).expect(describe() + ": the version types").jsonValue();
         List<Object> versions = (List<Object>) context.http().send(Http.request(api + "/api/game/versions")
@@ -120,7 +130,7 @@ final class CurseForge extends Store {
             typeSlugs.put(((BigDecimal) type.get("id")).intValue(), String.valueOf(type.get("slug")));
         }
         Set<Object> ids = new LinkedHashSet<>();
-        List<String> gameVersions = context.versions().expand(config.strings("gameVersions"));
+        List<String> gameVersions = context.versions().expand(gameVersions(release));
         for (String v : gameVersions) ids.add(find(versions, typeSlugs, v, "minecraft", "bukkit"));
         for (String v : config.strings("loaders")) ids.add(find(versions, typeSlugs, v, "modloader"));
         for (String v : config.strings("environments")) ids.add(find(versions, typeSlugs, v, "environment"));

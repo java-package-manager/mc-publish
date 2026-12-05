@@ -2,6 +2,7 @@ package dev.jpm.mcpublish;
 
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * What one module publishes: its jar and what the stores show with it.
@@ -10,8 +11,12 @@ import java.util.Locale;
  * @param version   the module's version, from project.jsonc
  * @param changelog the changelog in Markdown, possibly empty
  * @param file      the file to upload
+ * @param dir       the module's folder, which paths in mc-publish.jsonc are relative to
+ * @param detected  the loaders and versions found in the module's dependencies and resources
+ * @param jars      the jar of jpm build of each module of the project, by name
  */
-public record Release(String module, String version, String changelog, Path file) {
+public record Release(String module, String version, String changelog, Path file, Path dir, Detected detected,
+                      Function<String, Path> jars) {
     /**
      * The kind of release its version suggests: {@code alpha} for snapshots and alphas, {@code beta} for betas,
      * release candidates and pre-releases, else {@code release}.
@@ -33,5 +38,13 @@ public record Release(String module, String version, String changelog, Path file
      */
     public String expand(String template) {
         return template.replace("{version}", version).replace("{module}", module);
+    }
+
+    /**
+     * @param path a path from mc-publish.jsonc, with {@code {version}} and {@code {module}}
+     * @return it resolved against the module's folder
+     */
+    public Path path(String path) {
+        return dir.resolve(expand(path)).normalize();
     }
 }

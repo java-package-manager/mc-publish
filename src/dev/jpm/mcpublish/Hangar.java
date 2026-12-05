@@ -1,7 +1,10 @@
 package dev.jpm.mcpublish;
 
 import java.net.URLEncoder;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -10,19 +13,33 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * <a href="https://hangar.papermc.io">Hangar</a>, PaperMC's plugin repository: trades the API key for a JWT
- * ({@code POST /authenticate}) and uploads a version ({@code POST /projects/<project>/upload}).
+ * <a href="https://hangar.papermc.io">Hangar</a>, PaperMC's plugin repository, as hangar-publish-plugin uses it: trades
+ * the API key for a JWT ({@code POST /authenticate}), uploads a version with a file (or a download URL) for each
+ * platform ({@code POST /projects/<project>/upload}), and syncs project pages ({@code PATCH /pages/edit/<project>}).
  */
 final class Hangar extends Store {
     /**
      * The keys it takes besides {@link Store#COMMON_KEYS}.
      */
-    static final Set<String> KEYS = Set.of("project", "channel", "platforms", "platform", "gameVersions", "dependencies");
+    static final Set<String> KEYS = Set.of("project", "channel", "platforms", "platform", "gameVersions", "dependencies",
+            "page", "pages");
+
+    /**
+     * The keys of a platform's object.
+     */
+    static final Set<String> PLATFORM_KEYS = Set.of("versions", "file", "module", "url", "dependencies");
 
     private static final List<String> PLATFORMS = List.of("paper", "waterfall", "velocity");
 
+    /**
+     * A platform, with where its jar comes from: one of file, module and url, or none for the module's own jar.
+     */
+    private record Platform(String name, List<String> versions, String file, String module, String url,
+                            List<Map<String, Object>> dependencies) {
+    }
+
     private final String project;
-    private final Map<String, List<String>> platforms = new LinkedHashMap<>();
+    private final List<Platform> platforms = new ArrayList<>();
 
     Hangar(Config.StoreConfig config, Context context) {
         super(config, context);
@@ -32,24 +49,43 @@ final class Hangar extends Store {
         if (given != null) {
             if (config.settings().containsKey("platform") || config.settings().containsKey("gameVersions"))
                 throw config.error("give \"platforms\", or \"platform\" with \"gameVersions\", not both");
-            for (String p : given.keySet()) {
-                Config.StoreConfig one = new Config.StoreConfig(config.file(), config.name(), given);
-                platforms.put(platform(p), one.strings(p));
+            if (given.isEmpty()) throw config.error("\"platforms\" is empty");
+            for (Map.Entry<String, Object> e : given.entrySet()) platforms.add(platform(e.getKey(), e.getValue()));
+        } else if (config.settings().containsKey("platform") || config.settings().containsKey("gameVersions")) {
+            platforms.add(new Platform(platformName(config.string("platform", "paper")), config.strings("gameVersions"),
+                    null, null, null, List.of()));
+        }
+        dependencies(config.objects("dependencies"));
+        config.string("page", null);
+        Map<String, Object> pages = config.object("pages");
+        if (pages != null) {
+            for (Map.Entry<String, Object> e : pages.entrySet()) {
+                if (!(e.getValue() instanceof String))
+                    throw config.error("each of \"pages\" is a page's path with its Markdown file, such as \"Commands\": \"docs/commands.md\"");
             }
-        } else {
-            List<String> versions = config.strings("gameVersions");
-            platforms.put(platform(config.string("platform", "paper")), versions);
         }
-        if (platforms.isEmpty()) throw config.error("\"platforms\" is empty");
-        for (Map.Entry<String, List<String>> e : platforms.entrySet()) {
-            if (e.getValue().isEmpty())
-                throw config.error("the versions of " + e.getKey().toLowerCase(Locale.ROOT) + " are required, such as "
-                        + "\"platforms\": { \"paper\": [\"1.21-1.21.4\"] } or \"gameVersions\": [\"1.21.4\"]");
-        }
-        dependencies();
     }
 
-    private String platform(String name) {
+    private Platform platform(String name, Object value) {
+        String p = platformName(name);
+        if (!(value instanceof Map<?, ?> map)) {
+            Config.StoreConfig one = new Config.StoreConfig(config.file(), config.name(), Map.of(name, value == null ? List.of() : value));
+            return new Platform(p, one.strings(name), null, null, null, List.of());
+        }
+        Config.StoreConfig o = new Config.StoreConfig(config.file(), config.name() + "\", platform \"" + name, Config.StoreConfig.cast(map));
+        for (String key : o.settings().keySet()) {
+            if (!PLATFORM_KEYS.contains(key))
+                throw o.error("unknown key \"" + key + "\"; a platform takes " + String.join(", ", PLATFORM_KEYS.stream().sorted().toList()));
+        }
+        String file = o.string("file", null), module = o.string("module", null), url = o.string("url", null);
+        int sources = (file == null ? 0 : 1) + (module == null ? 0 : 1) + (url == null ? 0 : 1);
+        if (sources > 1) throw o.error("give one of \"file\", \"module\" and \"url\"");
+        List<Map<String, Object>> deps = o.objects("dependencies");
+        dependencies(deps);
+        return new Platform(p, o.strings("versions"), file, module, url, deps);
+    }
+
+    private String platformName(String name) {
         String p = name.toLowerCase(Locale.ROOT);
         if (!PLATFORMS.contains(p))
             throw config.error("unknown Hangar platform \"" + name + "\"; it is one of " + String.join(", ", PLATFORMS));
@@ -66,9 +102,9 @@ final class Hangar extends Store {
         return "Hangar project " + project;
     }
 
-    private List<Map<String, Object>> dependencies() {
+    private List<Map<String, Object>> dependencies(List<Map<String, Object>> given) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> d : config.objects("dependencies")) {
+        for (Map<String, Object> d : given) {
             if (!(d.get("name") instanceof String name))
                 throw config.error("each of \"dependencies\" needs a \"name\" (the Hangar project, or any name with \"externalUrl\")");
             Map<String, Object> dep = new LinkedHashMap<>();
@@ -80,19 +116,78 @@ final class Hangar extends Store {
         return out;
     }
 
-    private Map<String, Object> upload(Release release, boolean resolve) {
+    /**
+     * The platforms configured, else those found in the module; each with its versions, also when they were found.
+     */
+    private List<Platform> platforms(Release release) {
+        Map<String, String> found = release.detected().platforms();
+        List<Platform> out = new ArrayList<>();
+        if (platforms.isEmpty()) {
+            for (Map.Entry<String, String> e : found.entrySet())
+                out.add(new Platform(e.getKey().toUpperCase(Locale.ROOT), e.getValue() == null ? List.of() : List.of(e.getValue()),
+                        null, null, null, List.of()));
+            if (out.isEmpty())
+                throw config.error("\"platforms\" is required, such as \"platforms\": { \"paper\": [\"1.21-1.21.4\"] }; no platform"
+                        + " API (paper-api, velocity-api, …) or descriptor (plugin.yml, …) was found in the module");
+        } else {
+            for (Platform p : platforms) {
+                String version = found.get(p.name().toLowerCase(Locale.ROOT));
+                out.add(p.versions().isEmpty() && version != null
+                        ? new Platform(p.name(), List.of(version), p.file(), p.module(), p.url(), p.dependencies()) : p);
+            }
+        }
+        for (Platform p : out) {
+            if (p.versions().isEmpty())
+                throw config.error("the versions of " + p.name().toLowerCase(Locale.ROOT) + " are required, such as "
+                        + "\"platforms\": { \"" + p.name().toLowerCase(Locale.ROOT) + "\": [\"1.21-1.21.4\"] }; none were found in the module");
+        }
+        return out;
+    }
+
+    /**
+     * The file a platform uploads, or null for a download URL.
+     */
+    private Path file(Platform p, Release release) {
+        if (p.url() != null) return null;
+        if (p.module() != null) return release.jars().apply(p.module());
+        if (p.file() != null) return release.path(p.file());
+        return release.file();
+    }
+
+    /**
+     * The version upload; the files that go with it are added to {@code files}, in the order of its "files".
+     */
+    private Map<String, Object> upload(Release release, boolean resolve, List<Path> files) {
+        List<Map<String, Object>> shared = dependencies(config.objects("dependencies"));
         Map<String, Object> pluginDependencies = new LinkedHashMap<>();
         Map<String, Object> platformDependencies = new LinkedHashMap<>();
-        for (Map.Entry<String, List<String>> e : platforms.entrySet()) {
-            pluginDependencies.put(e.getKey(), dependencies());
+        Map<Path, List<String>> byFile = new LinkedHashMap<>();
+        List<Map<String, Object>> fileData = new ArrayList<>();
+        for (Platform p : platforms(release)) {
+            List<Map<String, Object>> deps = new ArrayList<>(shared);
+            deps.addAll(dependencies(p.dependencies()));
+            pluginDependencies.put(p.name(), deps);
             List<String> versions = new ArrayList<>();
-            for (String v : e.getValue()) {
+            for (String v : p.versions()) {
                 String range = v.strip().replace("..", "-");
-                if (resolve && range.toLowerCase(Locale.ROOT).contains("latest") && e.getKey().equals("PAPER"))
+                if (resolve && range.toLowerCase(Locale.ROOT).contains("latest") && p.name().equals("PAPER"))
                     range = range.replaceAll("(?i)latest", context.versions().latest());
                 versions.add(range);
             }
-            platformDependencies.put(e.getKey(), versions);
+            platformDependencies.put(p.name(), versions);
+            Path file = file(p, release);
+            if (file == null) {
+                Map<String, Object> external = new LinkedHashMap<>();
+                external.put("platforms", List.of(p.name()));
+                external.put("externalUrl", release.expand(p.url()));
+                fileData.add(external);
+            } else {
+                byFile.computeIfAbsent(file, f -> new ArrayList<>()).add(p.name());
+            }
+        }
+        for (Map.Entry<Path, List<String>> e : byFile.entrySet()) {
+            files.add(e.getKey());
+            fileData.add(new LinkedHashMap<>(Map.of("platforms", e.getValue())));
         }
         String description = changelog(release);
         Map<String, Object> upload = new LinkedHashMap<>();
@@ -100,31 +195,90 @@ final class Hangar extends Store {
         upload.put("pluginDependencies", pluginDependencies);
         upload.put("platformDependencies", platformDependencies);
         upload.put("description", description.isBlank() ? title(release) : description);
-        upload.put("files", List.of(Map.of("platforms", List.copyOf(platforms.keySet()))));
+        upload.put("files", fileData);
         upload.put("channel", config.string("channel", "Release"));
         return upload;
     }
 
     @Override
     public Map<String, Object> preview(Release release) {
-        return upload(release, false);
+        List<Path> files = new ArrayList<>();
+        Map<String, Object> upload = upload(release, false, files);
+        upload.put("uploads", files.stream().map(f -> f.getFileName().toString()).toList());
+        Map<String, Object> pages = new LinkedHashMap<>();
+        for (Map.Entry<String, String> p : pages(release).entrySet())
+            pages.put(p.getKey().isEmpty() ? "(main page)" : p.getKey(), p.getValue().length() + " characters");
+        if (!pages.isEmpty()) upload.put("pages", pages);
+        return upload;
+    }
+
+    private String jwt(String api) {
+        Map<String, Object> session = context.http().send(Http.request(api + "/authenticate?apiKey="
+                        + URLEncoder.encode(token(), StandardCharsets.UTF_8)).POST(HttpRequest.BodyPublishers.noBody()).build())
+                .expect("Hangar refused the API key").json();
+        if (!(session.get("token") instanceof String jwt))
+            throw new McPublishException("Hangar sent no token for the API key");
+        return jwt;
     }
 
     @Override
     public String publish(Release release) {
-        String key = token();
         String api = api("https://hangar.papermc.io/api/v1");
-        Map<String, Object> upload = upload(release, true);
-        Map<String, Object> session = context.http().send(Http.request(api + "/authenticate?apiKey="
-                        + URLEncoder.encode(key, StandardCharsets.UTF_8)).POST(java.net.http.HttpRequest.BodyPublishers.noBody()).build())
-                .expect("Hangar refused the API key").json();
-        if (!(session.get("token") instanceof String jwt))
-            throw new McPublishException("Hangar sent no token for the API key");
-        Http.Multipart form = new Http.Multipart().json("versionUpload", upload).file("files", release.file());
+        List<Path> files = new ArrayList<>();
+        Map<String, Object> upload = upload(release, true, files);
+        for (Path f : files) {
+            if (!Files.isRegularFile(f)) throw config.error(f + " does not exist");
+        }
+        Map<String, String> pages = pages(release);
+        String jwt = jwt(api);
+        Http.Multipart form = new Http.Multipart().json("versionUpload", upload);
+        for (Path f : files) form.file("files", f);
         Map<String, Object> result = context.http().send(Http.request(api + "/projects/" + project + "/upload")
-                        .header("Authorization", "Bearer " + jwt).header("Content-Type", form.contentType()).POST(form.body()).build())
+                        .header("Authorization", jwt).header("Content-Type", form.contentType()).POST(form.body()).build())
                 .expect("Hangar refused the version").json();
-        if (result.get("url") instanceof String url) return url;
-        return "https://hangar.papermc.io/" + project + "/versions/" + release.version();
+        String url = result.get("url") instanceof String u ? u : "https://hangar.papermc.io/" + project + "/versions/" + release.version();
+        if (pages.isEmpty()) return url;
+        try {
+            syncPages(api, jwt, pages);
+        } catch (McPublishException e) {
+            throw new McPublishException("the version is published (" + url + "), but syncing the pages failed: " + e.getMessage());
+        }
+        return url + " (and synced " + pages.size() + " page" + (pages.size() == 1 ? "" : "s") + ")";
+    }
+
+    /**
+     * The pages to sync, by path ({@code ""} for the main page), with their text.
+     */
+    private Map<String, String> pages(Release release) {
+        Map<String, String> out = new LinkedHashMap<>();
+        String main = config.string("page", null);
+        if (main != null) out.put("", Pages.read(release.path(main), "hangar"));
+        Map<String, Object> pages = config.object("pages");
+        if (pages != null) for (Map.Entry<String, Object> e : pages.entrySet())
+            out.put(e.getKey(), Pages.read(release.path((String) e.getValue()), "hangar"));
+        return out;
+    }
+
+    @Override
+    public boolean syncsPages() {
+        return config.string("page", null) != null || config.object("pages") != null;
+    }
+
+    @Override
+    public String syncPages(Release release) {
+        String api = api("https://hangar.papermc.io/api/v1");
+        Map<String, String> pages = pages(release);
+        syncPages(api, jwt(api), pages);
+        return "synced " + pages.size() + " page" + (pages.size() == 1 ? "" : "s") + " of " + describe();
+    }
+
+    private void syncPages(String api, String jwt, Map<String, String> pages) {
+        for (Map.Entry<String, String> p : pages.entrySet()) {
+            context.http().send(Http.request(api + "/pages/edit/" + project).header("Authorization", jwt)
+                            .header("Content-Type", "application/json")
+                            .method("PATCH", Http.json(Map.of("path", p.getKey(), "content", p.getValue()))).build())
+                    .expect("Hangar refused the page " + (p.getKey().isEmpty() ? "(main page)" : "\"" + p.getKey() + "\"")
+                            + " (it must exist, and the key needs the edit_page permission)");
+        }
     }
 }
