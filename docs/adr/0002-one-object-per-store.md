@@ -16,3 +16,8 @@ Tokens are never in the file, as in jpm-publish: they come from the environment.
 
 Every key a store takes is in `mc-publish.schema.json`, and unknown keys are errors, so a typo is reported
 instead of silently publishing without it. A test checks the schema against the keys the code takes.
+
+Hangar's channel is looked up when it is not set, since a project names its channels itself (up to five besides
+Release) and marks pre-release channels with the Unstable flag. Hangar lists channels only in its internal API
+(`/api/internal/channels/<project>`, public without a key); when that fails, releases still go to Release, and a
+pre-release fails the store with a request to set `"channel"`.

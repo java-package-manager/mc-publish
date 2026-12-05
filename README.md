@@ -150,7 +150,7 @@ projects* for `"body"`), in `MODRINTH_TOKEN`. To try it first, use the staging s
 {
   "hangar": {
     "project": "MyPlugin",                         // the project's slug
-    "channel": "Release",                          // default: Release, or Snapshot for pre-releases
+    "channel": "Release",                          // default: looked up, see below
     "platforms": {                                 // each platform the jar runs on, with its versions
       "paper": ["1.20.6-1.21.4"],
       "velocity": ["3.4"]
@@ -186,6 +186,12 @@ jar for Paper, another module's for Velocity, and a download link for Waterfall:
   }
 }
 ```
+
+Without `"channel"`, the channel is looked up among the project's channels when publishing: releases go to
+`Release` (or the first channel that is not unstable), and pre-releases (versions with `snapshot`, `alpha`, `dev`,
+`beta`, `rc` or `pre`) to a channel with *Unstable* checked, preferably one named like the pre-release (`Beta` for
+`1.0.0-beta.1`). Hangar creates only `Release`: a project that publishes pre-releases needs an unstable channel, or
+the store fails rather than publishing a pre-release as stable.
 
 `"file"` takes a jar by its path instead. `"page"` and `"pages"` replace those pages after the version is
 published (or with `--sync-only`); the pages must exist on Hangar. What is between `<!-- hangar_exclude.start -->`

@@ -167,6 +167,7 @@ class McPublishTest {
     void hangarAuthenticatesThenUploads() throws IOException {
         env.put("HANGAR_KEY", "key/with+chars");
         routes.put("POST /hangar/authenticate", c -> ok("{ \"token\": \"jwt\", \"expiresIn\": 1000 }"));
+        routes.put("GET /hangar/internal/channels/MyPlugin", c -> ok("[{ \"name\": \"Release\", \"flags\": [\"FROZEN\"] }]"));
         routes.put("POST /hangar/projects/MyPlugin/upload", c -> ok("{ \"url\": \"https://hangar.papermc.io/me/MyPlugin/versions/1.0.0\" }"));
         Config c = config("""
                 { "hangar": { "api": "$URL/hangar", "project": "MyPlugin",
@@ -180,8 +181,7 @@ class McPublishTest {
         Map<String, Object> v = (Map<String, Object>) Jsonc.parse(part(upload.body(), "versionUpload"));
         assertEquals("1.0.0", v.get("version"));
         assertEquals("Release", v.get("channel"));
-        Map<String, Object> pre = Store.of(c.stores().getFirst(), context()).preview(release("1.1.0-pre.1"));
-        assertEquals("Snapshot", pre.get("channel"));
+
         assertEquals(Map.of("PAPER", List.of("1.20.6-1.21.4"), "VELOCITY", List.of("3.4")), v.get("platformDependencies"));
         assertEquals(List.of(Map.of("platforms", List.of("PAPER", "VELOCITY"))), v.get("files"));
         Map<String, Object> deps = (Map<String, Object>) v.get("pluginDependencies");
@@ -526,6 +526,30 @@ class McPublishTest {
         List<String> names = new ArrayList<>();
         while (files.find()) names.add(files.group(1));
         assertEquals(List.of("plugin-1.0.0.jar", "velocity.jar"), names);
+    }
+
+    @Test
+    void hangarPicksTheChannelByItsFlags() throws IOException {
+        Hangar h = (Hangar) Store.of(config("{ \"hangar\": { \"api\": \"$URL/api/v1\", \"project\": \"P\" } }").stores().getFirst(), context());
+        routes.put("GET /api/internal/channels/P", c -> ok("""
+                [ { "name": "Release", "flags": ["FROZEN", "PINNED"] },
+                  { "name": "Snapshot", "flags": ["UNSTABLE"] },
+                  { "name": "Beta", "flags": ["UNSTABLE", "SENDS_NOTIFICATIONS"] } ]"""));
+        assertEquals("Release", h.channel(release("1.0.0")));
+        assertEquals("Beta", h.channel(release("1.0.0-beta.2")));
+        assertEquals("Snapshot", h.channel(release("1.0.0-SNAPSHOT")));
+        assertEquals("Snapshot", h.channel(release("1.0.0-pre.1")));
+        routes.put("GET /api/internal/channels/P", c -> ok("[ { \"name\": \"Stable\", \"flags\": [] }, { \"name\": \"Release\", \"flags\": [\"UNSTABLE\"] } ]"));
+        assertEquals("Stable", h.channel(release("1.0.0")));
+        routes.put("GET /api/internal/channels/P", c -> ok("[ { \"name\": \"Release\", \"flags\": [] } ]"));
+        McPublishException none = assertThrows(McPublishException.class, () -> h.channel(release("1.0.0-pre.1")));
+        assertTrue(none.getMessage().contains("has no unstable channel"), none.getMessage());
+        routes.remove("GET /api/internal/channels/P");
+        assertEquals("Release", h.channel(release("1.0.0")));
+        assertThrows(McPublishException.class, () -> h.channel(release("1.0.0-beta")));
+        Map<String, Object> fixed = Store.of(config("{ \"hangar\": { \"project\": \"P\", \"channel\": \"Dev\", \"gameVersions\": [\"1.21\"] } }")
+                .stores().getFirst(), context()).preview(release("1.0.0-beta"));
+        assertEquals("Dev", fixed.get("channel"));
     }
 
     @Test

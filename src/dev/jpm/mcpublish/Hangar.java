@@ -196,8 +196,51 @@ final class Hangar extends Store {
         upload.put("platformDependencies", platformDependencies);
         upload.put("description", description.isBlank() ? title(release) : description);
         upload.put("files", fileData);
-        upload.put("channel", config.string("channel", release.channel().equals("release") ? "Release" : "Snapshot"));
+        String channel = config.string("channel", null);
+        if (channel == null) channel = resolve ? channel(release) : release.channel().equals("release")
+                ? "(looked up: Release, or the first channel that is not unstable)"
+                : "(looked up: an unstable channel, preferably one named like the version's pre-release)";
+        upload.put("channel", channel);
         return upload;
+    }
+
+    /**
+     * The channel for a release without "channel", from the project's channels: for a release, Release unless it is
+     * unstable, else the first stable channel; for a pre-release, an unstable channel, preferring one whose name has
+     * the pre-release's kind (Beta for 1.0.0-beta.1). Hangar lists channels only in its internal API.
+     */
+    @SuppressWarnings("unchecked")
+    String channel(Release release) {
+        String api = api("https://hangar.papermc.io/api/v1");
+        String base = api.endsWith("/api/v1") ? api.substring(0, api.length() - "/v1".length()) : api;
+        Http.Response r = context.http().send(Http.request(base + "/internal/channels/" + project).GET().build());
+        boolean unstable = !release.channel().equals("release");
+        if (!r.ok()) {
+            if (!unstable) return "Release";
+            throw config.error("cannot look up the channels of " + project + " (HTTP " + r.status() + ") to find an unstable one for "
+                    + release.version() + "; set \"channel\"");
+        }
+        List<String> stable = new ArrayList<>(), flagged = new ArrayList<>();
+        for (Object o : (List<Object>) r.jsonValue()) {
+            Map<String, Object> c = (Map<String, Object>) o;
+            List<Object> flags = (List<Object>) c.getOrDefault("flags", List.of());
+            (flags.contains("UNSTABLE") ? flagged : stable).add(String.valueOf(c.get("name")));
+        }
+        if (!unstable) {
+            if (stable.contains("Release")) return "Release";
+            if (stable.isEmpty())
+                throw config.error(project + " has no channel that is not unstable for " + release.version() + "; set \"channel\"");
+            return stable.getFirst();
+        }
+        if (flagged.isEmpty())
+            throw config.error(project + " has no unstable channel for the pre-release " + release.version()
+                    + "; create one on Hangar (with \"Unstable\" checked), or set \"channel\"");
+        String version = release.version().toLowerCase(Locale.ROOT);
+        for (String kind : List.of("snapshot", "alpha", "beta", "rc", "pre", "dev")) {
+            if (!version.contains(kind)) continue;
+            for (String name : flagged) if (name.toLowerCase(Locale.ROOT).contains(kind)) return name;
+        }
+        return flagged.getFirst();
     }
 
     @Override

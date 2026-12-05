@@ -233,7 +233,7 @@
           "type": "string"
         },
         "channel": {
-          "description": "The release channel. Default: Release for releases, Snapshot for versions with snapshot, alpha, dev, beta, rc or pre (Hangar's two default channels)",
+          "description": "The release channel. Default: looked up in the project's channels: Release (or the first channel that is not unstable) for releases, and for versions with snapshot, alpha, dev, beta, rc or pre a channel flagged Unstable, preferably one named like the pre-release (Beta for -beta.1)",
           "type": "string"
         },
         "platforms": {
