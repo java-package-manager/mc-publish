@@ -193,6 +193,10 @@ Without `"channel"`, the channel is looked up among the project's channels when 
 `1.0.0-beta.1`). Hangar creates only `Release`: a project that publishes pre-releases needs an unstable channel, or
 the store fails rather than publishing a pre-release as stable.
 
+Hangar takes only the versions it lists for a platform (see `https://hangar.papermc.io/api/v1/platforms/PAPER/versions`),
+and resolves ranges (`"1.20.6-1.21.4"`) and wildcards (`"1.21.x"`) against that list itself; `latest` is the newest
+version Hangar lists for the platform, which can be behind Mojang's.
+
 `"file"` takes a jar by its path instead. `"page"` and `"pages"` replace those pages after the version is
 published (or with `--sync-only`); the pages must exist on Hangar. What is between `<!-- hangar_exclude.start -->`
 and `<!-- hangar_exclude.end -->`, or `<!-- store_exclude.start -->` and `<!-- store_exclude.end -->`, is left out.

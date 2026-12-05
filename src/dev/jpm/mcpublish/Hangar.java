@@ -39,6 +39,7 @@ final class Hangar extends Store {
     }
 
     private final String project;
+    private final Map<String, List<String>> hangarVersions = new LinkedHashMap<>();
     private final List<Platform> platforms = new ArrayList<>();
 
     Hangar(Config.StoreConfig config, Context context) {
@@ -145,6 +146,72 @@ final class Hangar extends Store {
     }
 
     /**
+     * A platform's versions as Hangar lists them, newest first: Hangar takes no other version, and a Minecraft release
+     * is only listed some time after Mojang's manifest has it.
+     */
+    @SuppressWarnings("unchecked")
+    private List<String> hangarVersions(String platform) {
+        List<String> known = hangarVersions.get(platform);
+        if (known != null) return known;
+        Object list = context.http().send(Http.request(api("https://hangar.papermc.io/api/v1") + "/platforms/" + platform + "/versions").GET().build())
+                .expect("Hangar: the versions of " + platform).jsonValue();
+        List<String> out = new ArrayList<>();
+        for (Object o : (List<Object>) list) {
+            Map<String, Object> v = (Map<String, Object>) o;
+            List<Object> sub = (List<Object>) v.getOrDefault("subVersions", List.of());
+            if (sub.isEmpty()) out.add(String.valueOf(v.get("version")));
+            else for (Object x : sub) out.add(String.valueOf(x));
+        }
+        hangarVersions.put(platform, out);
+        return out;
+    }
+
+    private String latest(String platform) {
+        List<String> versions = hangarVersions(platform);
+        if (versions.isEmpty()) throw config.error("Hangar lists no versions of " + platform.toLowerCase(Locale.ROOT));
+        return versions.getFirst();
+    }
+
+    /**
+     * Why Hangar refused the version, with Hangar's message keys turned into what to change.
+     */
+    @SuppressWarnings("unchecked")
+    private McPublishException refused(Http.Response r, Release release, Map<String, Object> upload) {
+        Map<String, Object> body = r.json();
+        String message = String.valueOf(body.getOrDefault("message", ""));
+        List<Object> args = body.get("messageArgs") instanceof List<?> l ? (List<Object>) l : List.of();
+        String arg = args.isEmpty() ? "" : String.valueOf(args.getFirst());
+        String hint = switch (message) {
+            case "version.new.error.duplicateNameAndPlatform" ->
+                    project + " already has a version " + release.version();
+            case "version.new.error.invalidPluginDependencyNamespace" ->
+                    "the dependency \"" + arg + "\" is not a project on Hangar;"
+                            + " give it the \"externalUrl\" where it is downloaded instead";
+            default ->
+                    message.startsWith("Invalid version: ") ? invalidVersion(message.substring("Invalid version: ".length()),
+                            (Map<String, Object>) upload.get("platformDependencies")) : null;
+        };
+        if (hint == null) r.expect("Hangar refused the version");
+        return new McPublishException("Hangar refused the version: " + hint);
+    }
+
+    private String invalidVersion(String version, Map<String, Object> platformDependencies) {
+        for (String platform : platformDependencies.keySet()) {
+            List<String> known;
+            try {
+                known = hangarVersions(platform);
+            } catch (McPublishException e) {
+                continue;
+            }
+            if (known.contains(version) || !((List<?>) platformDependencies.get(platform)).toString().contains(version))
+                continue;
+            return "Hangar has no " + platform.toLowerCase(Locale.ROOT) + " version " + version + "; it has "
+                    + String.join(", ", known.subList(0, Math.min(12, known.size()))) + (known.size() > 12 ? ", …" : "");
+        }
+        return "Hangar has no platform version " + version;
+    }
+
+    /**
      * The file a platform uploads, or null for a download URL.
      */
     private Path file(Platform p, Release release) {
@@ -157,7 +224,7 @@ final class Hangar extends Store {
     /**
      * The version upload; the files that go with it are added to {@code files}, in the order of its "files".
      */
-    private Map<String, Object> upload(Release release, boolean resolve, List<Path> files) {
+    private Map<String, Object> upload(Release release, String jwt, List<Path> files) {
         List<Map<String, Object>> shared = dependencies(config.objects("dependencies"));
         Map<String, Object> pluginDependencies = new LinkedHashMap<>();
         Map<String, Object> platformDependencies = new LinkedHashMap<>();
@@ -170,8 +237,8 @@ final class Hangar extends Store {
             List<String> versions = new ArrayList<>();
             for (String v : p.versions()) {
                 String range = v.strip().replace("..", "-");
-                if (resolve && range.toLowerCase(Locale.ROOT).contains("latest") && p.name().equals("PAPER"))
-                    range = range.replaceAll("(?i)latest", context.versions().latest());
+                if (jwt != null && range.toLowerCase(Locale.ROOT).contains("latest"))
+                    range = range.replaceAll("(?i)latest", latest(p.name()));
                 versions.add(range);
             }
             platformDependencies.put(p.name(), versions);
@@ -197,7 +264,7 @@ final class Hangar extends Store {
         upload.put("description", description.isBlank() ? title(release) : description);
         upload.put("files", fileData);
         String channel = config.string("channel", null);
-        if (channel == null) channel = resolve ? channel(release) : release.channel().equals("release")
+        if (channel == null) channel = jwt != null ? channel(release, jwt) : release.channel().equals("release")
                 ? "(looked up: Release, or the first channel that is not unstable)"
                 : "(looked up: an unstable channel, preferably one named like the version's pre-release)";
         upload.put("channel", channel);
@@ -207,13 +274,14 @@ final class Hangar extends Store {
     /**
      * The channel for a release without "channel", from the project's channels: for a release, Release unless it is
      * unstable, else the first stable channel; for a pre-release, an unstable channel, preferring one whose name has
-     * the pre-release's kind (Beta for 1.0.0-beta.1). Hangar lists channels only in its internal API.
+     * the pre-release's kind (Beta for 1.0.0-beta.1). Hangar lists channels only in its internal API, and those of a
+     * project that is new or private only with the JWT.
      */
     @SuppressWarnings("unchecked")
-    String channel(Release release) {
+    String channel(Release release, String jwt) {
         String api = api("https://hangar.papermc.io/api/v1");
         String base = api.endsWith("/api/v1") ? api.substring(0, api.length() - "/v1".length()) : api;
-        Http.Response r = context.http().send(Http.request(base + "/internal/channels/" + project).GET().build());
+        Http.Response r = context.http().send(Http.request(base + "/internal/channels/" + project).header("Authorization", jwt).GET().build());
         boolean unstable = !release.channel().equals("release");
         if (!r.ok()) {
             if (!unstable) return "Release";
@@ -246,7 +314,7 @@ final class Hangar extends Store {
     @Override
     public Map<String, Object> preview(Release release) {
         List<Path> files = new ArrayList<>();
-        Map<String, Object> upload = upload(release, false, files);
+        Map<String, Object> upload = upload(release, null, files);
         upload.put("uploads", files.stream().map(f -> f.getFileName().toString()).toList());
         Map<String, Object> pages = new LinkedHashMap<>();
         for (Map.Entry<String, String> p : pages(release).entrySet())
@@ -268,17 +336,20 @@ final class Hangar extends Store {
     public String publish(Release release) {
         String api = api("https://hangar.papermc.io/api/v1");
         List<Path> files = new ArrayList<>();
-        Map<String, Object> upload = upload(release, true, files);
+        upload(release, null, files);
         for (Path f : files) {
             if (!Files.isRegularFile(f)) throw config.error(f + " does not exist");
         }
         Map<String, String> pages = pages(release);
         String jwt = jwt(api);
+        files.clear();
+        Map<String, Object> upload = upload(release, jwt, files);
         Http.Multipart form = new Http.Multipart().json("versionUpload", upload);
         for (Path f : files) form.file("files", f);
-        Map<String, Object> result = context.http().send(Http.request(api + "/projects/" + project + "/upload")
-                        .header("Authorization", jwt).header("Content-Type", form.contentType()).POST(form.body()).build())
-                .expect("Hangar refused the version").json();
+        Http.Response sent = context.http().send(Http.request(api + "/projects/" + project + "/upload")
+                .header("Authorization", jwt).header("Content-Type", form.contentType()).POST(form.body()).build());
+        if (!sent.ok()) throw refused(sent, release, upload);
+        Map<String, Object> result = sent.json();
         String url = result.get("url") instanceof String u ? u : "https://hangar.papermc.io/" + project + "/versions/" + release.version();
         if (pages.isEmpty()) return url;
         try {
