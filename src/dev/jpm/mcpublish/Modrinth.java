@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -164,9 +165,14 @@ final class Modrinth extends Store {
         Map<String, Object> data = data(release, id, context.versions().expand(gameVersions(release)), dependencies(true, token), additional);
         Http.Multipart form = new Http.Multipart().json("data", data).file("file", release.file());
         for (int i = 0; i < additional.size(); i++) form.file("file-" + (i + 1), additional.get(i));
-        Map<String, Object> version = context.http().send(Http.request(api() + "/v2/version")
-                        .header("Authorization", token).header("Content-Type", form.contentType()).POST(form.body()).build())
-                .expect("Modrinth refused the version").json();
+        Http.Response sent = context.http().send(Http.request(api() + "/v2/version")
+                .header("Authorization", token).header("Content-Type", form.contentType()).POST(form.body()).build());
+        if (!sent.ok() && sent.body().contains("game versions")) {
+            List<String> unknown = unknownGameVersions(data);
+            if (!unknown.isEmpty())
+                throw new McPublishException("Modrinth refused the version: it has no Minecraft version " + String.join(", ", unknown));
+        }
+        Map<String, Object> version = sent.expect("Modrinth refused the version").json();
         Object versionId = version.get("id");
         String url = "https://modrinth.com/project/" + id + "/version/" + (versionId == null ? release.version() : versionId);
         if (!syncsPages()) return url;
@@ -176,6 +182,19 @@ final class Modrinth extends Store {
             throw new McPublishException("the version is published (" + url + "), but syncing \"body\" failed: " + e.getMessage());
         }
         return url + " (and synced the body)";
+    }
+
+    /**
+     * The game versions of the upload that Modrinth does not list, when its list can be had.
+     */
+    @SuppressWarnings("unchecked")
+    private List<String> unknownGameVersions(Map<String, Object> data) {
+        Http.Response r = context.http().send(Http.request(api() + "/v2/tag/game_version").GET().build());
+        if (!r.ok()) return List.of();
+        Set<String> known = new HashSet<>();
+        for (Object o : (List<Object>) r.jsonValue())
+            known.add(String.valueOf(((Map<String, Object>) o).get("version")));
+        return ((List<String>) data.get("game_versions")).stream().filter(v -> !known.contains(v)).toList();
     }
 
     @Override

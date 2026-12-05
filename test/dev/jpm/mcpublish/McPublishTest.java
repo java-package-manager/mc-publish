@@ -477,6 +477,18 @@ class McPublishTest {
     }
 
     @Test
+    void modrinthNamesTheGameVersionsItDoesNotHave() throws IOException {
+        env.put("MODRINTH_TOKEN", "t");
+        routes.put("GET /mr/v2/project/p", c -> ok("{ \"id\": \"PID\" }"));
+        routes.put("POST /mr/v2/version", c -> new Object[]{400,
+                "{ \"error\": \"invalid_input\", \"description\": \"Error with multipart data: validating minecraft game versions\" }"});
+        routes.put("GET /mr/v2/tag/game_version", c -> ok("[{ \"version\": \"1.21.4\" }, { \"version\": \"1.21.3\" }]"));
+        Config c = config("{ \"modrinth\": { \"api\": \"$URL/mr\", \"project\": \"p\", \"loaders\": [\"paper\"], \"gameVersions\": [\"1.21.4\", \"1.99\"] } }");
+        Main.Outcome out = Main.publish(release("1.0.0"), c.stores(), false, false, context()).getFirst();
+        assertEquals("Modrinth refused the version: it has no Minecraft version 1.99", out.message());
+    }
+
+    @Test
     void syncOnlySyncsPagesAndUploadsNothing() throws IOException {
         env.put("MODRINTH_TOKEN", "t");
         env.put("HANGAR_KEY", "k");
