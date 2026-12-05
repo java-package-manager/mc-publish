@@ -338,15 +338,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: java-package-manager/setup-jpm@v1
-        with:
-          java: "21"
-
       - id: changeset
         uses: java-package-manager/changeset-action@v1
         with:
           publish: false   # only tag; the plugin stores are next
 
+      # changeset-action installed jpm, and it stays on the PATH
       - name: Publish to the plugin stores
         if: steps.changeset.outputs.published == 'true'
         run: jpm mc-publish
