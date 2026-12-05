@@ -257,7 +257,8 @@ Token: an API key from voxel.shop, in `VOXELSHOP_KEY` (`POLYMART_KEY` is read to
 }
 ```
 
-The jar is attached to the tag's release, which is created with the changelog as its notes when there is none.
+The jar is attached to the tag's release, which is created with the changelog as its notes when there is none. A tag
+that does not exist yet is created on `GITHUB_SHA` (in GitHub Actions, the commit the workflow runs on).
 Token: `GITHUB_TOKEN` (in Actions, `${{ github.token }}` with `contents: write`).
 
 ### Two projects on one store

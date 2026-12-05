@@ -246,6 +246,7 @@ class McPublishTest {
     void gitHubCreatesTheReleaseAndAttachesTheJar() throws IOException {
         env.put("GITHUB_TOKEN", "gh");
         env.put("GITHUB_REPOSITORY", "me/plugin");
+        env.put("GITHUB_SHA", "abc123");
         routes.put("POST /gh/repos/me/plugin/releases", c -> new Object[]{201,
                 "{ \"upload_url\": \"" + url + "/up/assets{?name,label}\", \"html_url\": \"https://github.com/me/plugin/releases/tag/1.0.0\" }"});
         routes.put("POST /up/assets", c -> new Object[]{201, "{}"});
@@ -256,6 +257,7 @@ class McPublishTest {
         only("GET", "/gh/repos/me/plugin/releases/tags/1.0.0");
         Map<String, Object> created = (Map<String, Object>) Jsonc.parse(only("POST", "/gh/repos/me/plugin/releases").body());
         assertEquals("1.0.0", created.get("tag_name"));
+        assertEquals("abc123", created.get("target_commitish"));
         assertEquals(Boolean.FALSE, created.get("prerelease"));
         Call asset = only("POST", "/up/assets");
         assertEquals("/up/assets?name=plugin-1.0.0.jar", asset.path());
