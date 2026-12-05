@@ -150,7 +150,7 @@ projects* for `"body"`), in `MODRINTH_TOKEN`. To try it first, use the staging s
 {
   "hangar": {
     "project": "MyPlugin",                         // the project's slug
-    "channel": "Release",                          // a channel of the project (default: Release)
+    "channel": "Release",                          // default: Release, or Snapshot for pre-releases
     "platforms": {                                 // each platform the jar runs on, with its versions
       "paper": ["1.20.6-1.21.4"],
       "velocity": ["3.4"]

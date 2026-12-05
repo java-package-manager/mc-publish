@@ -196,7 +196,7 @@ final class Hangar extends Store {
         upload.put("platformDependencies", platformDependencies);
         upload.put("description", description.isBlank() ? title(release) : description);
         upload.put("files", fileData);
-        upload.put("channel", config.string("channel", "Release"));
+        upload.put("channel", config.string("channel", release.channel().equals("release") ? "Release" : "Snapshot"));
         return upload;
     }
 

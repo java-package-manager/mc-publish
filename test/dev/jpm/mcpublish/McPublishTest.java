@@ -180,6 +180,8 @@ class McPublishTest {
         Map<String, Object> v = (Map<String, Object>) Jsonc.parse(part(upload.body(), "versionUpload"));
         assertEquals("1.0.0", v.get("version"));
         assertEquals("Release", v.get("channel"));
+        Map<String, Object> pre = Store.of(c.stores().getFirst(), context()).preview(release("1.1.0-pre.1"));
+        assertEquals("Snapshot", pre.get("channel"));
         assertEquals(Map.of("PAPER", List.of("1.20.6-1.21.4"), "VELOCITY", List.of("3.4")), v.get("platformDependencies"));
         assertEquals(List.of(Map.of("platforms", List.of("PAPER", "VELOCITY"))), v.get("files"));
         Map<String, Object> deps = (Map<String, Object>) v.get("pluginDependencies");

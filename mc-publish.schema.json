@@ -233,9 +233,8 @@
           "type": "string"
         },
         "channel": {
-          "description": "The release channel",
-          "type": "string",
-          "default": "Release"
+          "description": "The release channel. Default: Release for releases, Snapshot for versions with snapshot, alpha, dev, beta, rc or pre (Hangar's two default channels)",
+          "type": "string"
         },
         "platforms": {
           "description": "The platforms the jar runs on, each with its versions, or an object with its versions, its own jar (\"file\", \"module\" or \"url\") and its dependencies. Default: found in the module",
