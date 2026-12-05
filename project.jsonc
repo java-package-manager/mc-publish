@@ -1,0 +1,47 @@
+// jpm-mc-publish: the `jpm mc-publish` extension. Install with `jpm add -g github:java-package-manager/mc-publish`.
+{
+  "name": "jpm-mc-publish",
+  "group": "dev.jpm",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Publish the jar of jpm build to Minecraft plugin stores: Modrinth, Hangar, voxel.shop, CurseForge and GitHub releases",
+  "url": "https://github.com/java-package-manager/mc-publish",
+  "java": "21",
+  "main": "dev.jpm.mcpublish.Main",
+  "defineClass": "dev.jpm.mcpublish.BuildConfig",
+  // what IDEs show for `jpm mc-publish` (jpm's extensions/list); McPublishTest checks it lists every option of the help
+  "extension": {
+    "description": "Publish Minecraft plugins to Modrinth, Hangar, voxel.shop, CurseForge and GitHub releases",
+    "commands": {
+      "mc-publish": {
+        "description": "Build, then upload the jar to every store in mc-publish.jsonc (or the stores named); a failing store does not stop the others",
+        "options": {
+          "--module": { "argument": "name", "description": "Publish only this module (repeatable)" },
+          "--dry-run": { "description": "Check the configuration and show what would be uploaded, without uploading" },
+          "--no-build": { "description": "Use the jar already in dist/" },
+          "--bundle": {
+            "description": "Upload the bundle jar of jpm build --bundle (default for \"package\": \"bundle\")"
+          },
+          "--file": { "argument": "path", "description": "Upload this file instead of the jar of jpm build" },
+          "--changelog": {
+            "argument": "text",
+            "description": "The changelog (default: this version's entry in CHANGELOG.md)"
+          },
+          "--changelog-file": { "argument": "path", "description": "Read the changelog from this Markdown file" }
+        }
+      }
+    }
+  },
+  "repositories": ["https://repo.thenextlvl.net/releases"],
+  "runtime": {
+    // jpm's client: the jpm protocol
+    "dev.jpm:jpm-api": "^0.17.0"
+  },
+  "test": {
+    "org.junit.jupiter:junit-jupiter": "5.11.4"
+  },
+  "extensions": {
+    "github:java-package-manager/jpm-changeset": "^0.5.0",
+    "github:java-package-manager/jpm-format": "^0.10.0"
+  }
+}

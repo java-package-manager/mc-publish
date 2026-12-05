@@ -1,0 +1,759 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/java-package-manager/mc-publish/releases/latest/download/mc-publish.schema.json",
+  "title": "mc-publish.jsonc",
+  "description": "The stores jpm mc-publish uploads to: one object for each, by name. A store's type is its name, or its \"type\" for any other name",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "modrinth": {
+      "$ref": "#/definitions/modrinth"
+    },
+    "hangar": {
+      "$ref": "#/definitions/hangar"
+    },
+    "voxelshop": {
+      "$ref": "#/definitions/voxelshop"
+    },
+    "curseforge": {
+      "$ref": "#/definitions/curseforge"
+    },
+    "bukkitdev": {
+      "$ref": "#/definitions/bukkitdev"
+    },
+    "github": {
+      "$ref": "#/definitions/github"
+    }
+  },
+  "additionalProperties": {
+    "$ref": "#/definitions/named"
+  },
+  "definitions": {
+    "modrinth": {
+      "title": "Modrinth",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The store's type. Defaults to the store's name, so it is only needed for a name that is no type (a second project on one store)",
+          "const": "modrinth"
+        },
+        "enabled": {
+          "description": "false leaves this store out unless it is named on the command line",
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "description": "The version's title. {version} and {module} are filled in",
+          "type": "string",
+          "default": "{version}"
+        },
+        "changelog": {
+          "description": "The changelog in Markdown, instead of this version's entry in CHANGELOG.md (or --changelog)",
+          "type": "string"
+        },
+        "token": {
+          "description": "The environment variable with the token, instead of MC_PUBLISH_<STORE>_TOKEN and the store's usual variable. Never the token itself",
+          "type": "string",
+          "pattern": "^\\$?[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "api": {
+          "description": "The store's API URL, for a staging server or a mirror",
+          "type": "string",
+          "format": "uri"
+        },
+        "project": {
+          "description": "The project's slug or ID",
+          "type": "string"
+        },
+        "loaders": {
+          "description": "The loaders the jar runs on",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bukkit",
+                  "spigot",
+                  "paper",
+                  "purpur",
+                  "folia",
+                  "sponge",
+                  "bungeecord",
+                  "waterfall",
+                  "velocity",
+                  "fabric",
+                  "forge",
+                  "neoforge",
+                  "quilt"
+                ]
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "gameVersions": {
+          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\")",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "versionType": {
+          "description": "Default: alpha for versions with snapshot, alpha or dev, beta for beta, rc or pre, else release",
+          "enum": [
+            "release",
+            "beta",
+            "alpha"
+          ]
+        },
+        "featured": {
+          "description": "Whether the version is featured",
+          "type": "boolean",
+          "default": true
+        },
+        "status": {
+          "description": "The version's status",
+          "enum": [
+            "listed",
+            "archived",
+            "draft",
+            "unlisted",
+            "scheduled",
+            "unknown"
+          ],
+          "default": "listed"
+        },
+        "dependencies": {
+          "description": "Projects or versions this version depends on",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "project": {
+                "description": "The project's slug or ID",
+                "type": "string"
+              },
+              "version": {
+                "description": "A version's ID",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "required",
+                  "optional",
+                  "incompatible",
+                  "embedded"
+                ],
+                "default": "required"
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "project"
+                ]
+              },
+              {
+                "required": [
+                  "version"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "project",
+        "loaders",
+        "gameVersions"
+      ]
+    },
+    "hangar": {
+      "title": "Hangar",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The store's type. Defaults to the store's name, so it is only needed for a name that is no type (a second project on one store)",
+          "const": "hangar"
+        },
+        "enabled": {
+          "description": "false leaves this store out unless it is named on the command line",
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "description": "The version's title. {version} and {module} are filled in",
+          "type": "string",
+          "default": "{version}"
+        },
+        "changelog": {
+          "description": "The changelog in Markdown, instead of this version's entry in CHANGELOG.md (or --changelog)",
+          "type": "string"
+        },
+        "token": {
+          "description": "The environment variable with the token, instead of MC_PUBLISH_<STORE>_TOKEN and the store's usual variable. Never the token itself",
+          "type": "string",
+          "pattern": "^\\$?[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "api": {
+          "description": "The store's API URL, for a staging server or a mirror",
+          "type": "string",
+          "format": "uri"
+        },
+        "project": {
+          "description": "The project's slug",
+          "type": "string"
+        },
+        "channel": {
+          "description": "The release channel",
+          "type": "string",
+          "default": "Release"
+        },
+        "platforms": {
+          "description": "The platforms the jar runs on, each with its versions",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "paper": {
+              "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "waterfall": {
+              "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "velocity": {
+              "description": "A platform's versions: exact (\"1.21.4\"), ranges (\"1.21-1.21.4\" or \"1.21..1.21.4\") or \"latest\"",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "platform": {
+          "description": "Instead of \"platforms\": the one platform, with \"gameVersions\"",
+          "enum": [
+            "paper",
+            "waterfall",
+            "velocity"
+          ],
+          "default": "paper"
+        },
+        "gameVersions": {
+          "description": "Instead of \"platforms\": the versions of \"platform\"",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "dependencies": {
+          "description": "Plugins this version depends on, on every platform",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "description": "The Hangar project, or any name with externalUrl",
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean",
+                "default": true
+              },
+              "externalUrl": {
+                "description": "Where to get a plugin that is not on Hangar",
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "platforms"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "platform"
+                ]
+              },
+              {
+                "required": [
+                  "gameVersions"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "gameVersions"
+          ],
+          "not": {
+            "required": [
+              "platforms"
+            ]
+          }
+        }
+      ]
+    },
+    "voxelshop": {
+      "title": "voxel.shop",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The store's type. Defaults to the store's name, so it is only needed for a name that is no type (a second project on one store)",
+          "const": "voxelshop"
+        },
+        "enabled": {
+          "description": "false leaves this store out unless it is named on the command line",
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "description": "The version's title. {version} and {module} are filled in",
+          "type": "string",
+          "default": "{version}"
+        },
+        "changelog": {
+          "description": "The changelog in Markdown, instead of this version's entry in CHANGELOG.md (or --changelog)",
+          "type": "string"
+        },
+        "token": {
+          "description": "The environment variable with the token, instead of MC_PUBLISH_<STORE>_TOKEN and the store's usual variable. Never the token itself",
+          "type": "string",
+          "pattern": "^\\$?[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "api": {
+          "description": "The store's API URL, for a staging server or a mirror",
+          "type": "string",
+          "format": "uri"
+        },
+        "resource": {
+          "description": "The resource's ID",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "tag": {
+          "description": "Default: snapshot for versions with snapshot, alpha or dev, beta for beta, rc or pre, else release",
+          "enum": [
+            "release",
+            "beta",
+            "snapshot"
+          ]
+        }
+      },
+      "required": [
+        "resource"
+      ]
+    },
+    "curseforge": {
+      "title": "CurseForge",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The store's type. Defaults to the store's name, so it is only needed for a name that is no type (a second project on one store)",
+          "const": "curseforge"
+        },
+        "enabled": {
+          "description": "false leaves this store out unless it is named on the command line",
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "description": "The version's title. {version} and {module} are filled in",
+          "type": "string",
+          "default": "{version}"
+        },
+        "changelog": {
+          "description": "The changelog in Markdown, instead of this version's entry in CHANGELOG.md (or --changelog)",
+          "type": "string"
+        },
+        "token": {
+          "description": "The environment variable with the token, instead of MC_PUBLISH_<STORE>_TOKEN and the store's usual variable. Never the token itself",
+          "type": "string",
+          "pattern": "^\\$?[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "api": {
+          "description": "The store's API URL, for a staging server or a mirror",
+          "type": "string",
+          "format": "uri"
+        },
+        "project": {
+          "description": "The project's numeric ID",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "pattern": "^[0-9]+$"
+        },
+        "gameVersions": {
+          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\"). CurseForge's version IDs work too",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "loaders": {
+          "description": "Loader names as CurseForge lists them, such as \"Bukkit\", \"Paper\" or \"Fabric\"",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "environments": {
+          "description": "Environments as CurseForge lists them: \"Client\" or \"Server\"",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "java": {
+          "description": "The Java version, such as 21",
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "releaseType": {
+          "description": "Default: alpha for versions with snapshot, alpha or dev, beta for beta, rc or pre, else release",
+          "enum": [
+            "release",
+            "beta",
+            "alpha"
+          ]
+        },
+        "manual": {
+          "description": "Wait for a manual release on CurseForge instead of releasing once approved",
+          "type": "boolean"
+        },
+        "relations": {
+          "description": "Related CurseForge projects",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slug"
+            ],
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "embeddedLibrary",
+                  "incompatible",
+                  "optionalDependency",
+                  "requiredDependency",
+                  "tool"
+                ],
+                "default": "requiredDependency"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "project"
+      ]
+    },
+    "bukkitdev": {
+      "title": "BukkitDev (dev.bukkit.org)",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The store's type. Defaults to the store's name, so it is only needed for a name that is no type (a second project on one store)",
+          "const": "bukkitdev"
+        },
+        "enabled": {
+          "description": "false leaves this store out unless it is named on the command line",
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "description": "The version's title. {version} and {module} are filled in",
+          "type": "string",
+          "default": "{version}"
+        },
+        "changelog": {
+          "description": "The changelog in Markdown, instead of this version's entry in CHANGELOG.md (or --changelog)",
+          "type": "string"
+        },
+        "token": {
+          "description": "The environment variable with the token, instead of MC_PUBLISH_<STORE>_TOKEN and the store's usual variable. Never the token itself",
+          "type": "string",
+          "pattern": "^\\$?[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "api": {
+          "description": "The store's API URL, for a staging server or a mirror",
+          "type": "string",
+          "format": "uri"
+        },
+        "project": {
+          "description": "The project's numeric ID",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "pattern": "^[0-9]+$"
+        },
+        "gameVersions": {
+          "description": "Minecraft versions: exact (\"1.21.4\"), \"latest\" (the latest release), ranges (\"1.20.6..1.21.4\", both included) or wildcards (\"1.21.x\"). CurseForge's version IDs work too",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "loaders": {
+          "description": "Loader names as CurseForge lists them, such as \"Bukkit\", \"Paper\" or \"Fabric\"",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "environments": {
+          "description": "Environments as CurseForge lists them: \"Client\" or \"Server\"",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "java": {
+          "description": "The Java version, such as 21",
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "releaseType": {
+          "description": "Default: alpha for versions with snapshot, alpha or dev, beta for beta, rc or pre, else release",
+          "enum": [
+            "release",
+            "beta",
+            "alpha"
+          ]
+        },
+        "manual": {
+          "description": "Wait for a manual release on CurseForge instead of releasing once approved",
+          "type": "boolean"
+        },
+        "relations": {
+          "description": "Related CurseForge projects",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slug"
+            ],
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "embeddedLibrary",
+                  "incompatible",
+                  "optionalDependency",
+                  "requiredDependency",
+                  "tool"
+                ],
+                "default": "requiredDependency"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "project"
+      ]
+    },
+    "github": {
+      "title": "GitHub releases",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The store's type. Defaults to the store's name, so it is only needed for a name that is no type (a second project on one store)",
+          "const": "github"
+        },
+        "enabled": {
+          "description": "false leaves this store out unless it is named on the command line",
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "description": "The version's title. {version} and {module} are filled in",
+          "type": "string",
+          "default": "{version}"
+        },
+        "changelog": {
+          "description": "The changelog in Markdown, instead of this version's entry in CHANGELOG.md (or --changelog)",
+          "type": "string"
+        },
+        "token": {
+          "description": "The environment variable with the token, instead of MC_PUBLISH_<STORE>_TOKEN and the store's usual variable. Never the token itself",
+          "type": "string",
+          "pattern": "^\\$?[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "api": {
+          "description": "The store's API URL, for a staging server or a mirror",
+          "type": "string",
+          "format": "uri"
+        },
+        "repository": {
+          "description": "owner/name. Default: GITHUB_REPOSITORY, which GitHub Actions sets",
+          "type": "string",
+          "pattern": "^[\\w.-]+/[\\w.-]+$"
+        },
+        "tag": {
+          "description": "The release's tag. {version} and {module} are filled in",
+          "type": "string",
+          "default": "{version}"
+        },
+        "draft": {
+          "description": "Create the release as a draft",
+          "type": "boolean",
+          "default": false
+        },
+        "prerelease": {
+          "description": "Default: true for versions that are not releases (see \"versionType\")",
+          "type": "boolean"
+        }
+      }
+    },
+    "named": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "description": "The store's type",
+          "enum": [
+            "modrinth",
+            "hangar",
+            "voxelshop",
+            "curseforge",
+            "bukkitdev",
+            "github"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "modrinth"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/modrinth"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "hangar"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/hangar"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "voxelshop"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/voxelshop"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "curseforge"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/curseforge"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bukkitdev"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/bukkitdev"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "github"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/github"
+          }
+        }
+      ]
+    }
+  }
+}

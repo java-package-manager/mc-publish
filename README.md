@@ -1,0 +1,318 @@
+# mc-publish
+
+`jpm mc-publish` for [jpm](https://github.com/java-package-manager/jpm): uploads the jar of `jpm build` to the
+Minecraft plugin stores you choose, in one command:
+
+- [Modrinth](https://modrinth.com)
+- [Hangar](https://hangar.papermc.io) (PaperMC)
+- [voxel.shop](https://voxel.shop) (formerly Polymart)
+- [CurseForge](https://www.curseforge.com/minecraft/bukkit-plugins), and [BukkitDev](https://dev.bukkit.org)
+- [GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github)
+
+Each store is tried whatever happened to the others: when one refuses the upload (or its configuration is wrong),
+the rest are still published, and `jpm mc-publish` reports every outcome and exits with 1 at the end.
+
+The uploads follow [MCReleaser](https://github.com/HSGamer/MCReleaser)'s, configured in a file instead of
+environment variables. It is a jpm extension: jpm runs `jpm mc-publish` as `jpm-mc-publish`, and it reads the project
+through jpm's protocol (`jpm api`). Its one dependency is jpm's client, `dev.jpm:jpm-api`.
+
+## Install
+
+In the plugin's project (pinned in `project.lock`, so CI needs no other step):
+
+```sh
+jpm add github:java-package-manager/mc-publish
+```
+
+or for every project on your machine with `jpm add -g github:java-package-manager/mc-publish`.
+
+## Use
+
+```sh
+jpm mc-publish                  # build, then publish to every store in mc-publish.jsonc
+jpm mc-publish modrinth hangar  # only these stores
+jpm mc-publish --dry-run        # check the configuration and show what each store would get
+```
+
+```
+store                    A store's name in mc-publish.jsonc. Without one: every store
+--module <name>          Publish only this module (repeatable); default: every module with an mc-publish.jsonc
+--dry-run                Check the configuration and show what would be uploaded, without uploading
+--no-build               Use the jar already in dist/
+--bundle                 Upload the bundle jar of jpm build --bundle (default for "package": "bundle")
+--file <path>            Upload this file instead of the jar of jpm build
+--changelog <text>       The changelog (default: this version's entry in CHANGELOG.md)
+--changelog-file <path>  Read the changelog from this Markdown file
+```
+
+What is uploaded:
+
+- **The jar**: `dist/<name>-<version>.jar` from `jpm build`, which `jpm mc-publish` runs first. A plugin that ships
+  its dependencies is a flat bundle: with `"package": "bundle"` in `project.jsonc` (or `--bundle`),
+  `jpm mc-publish` runs `jpm build --bundle` and uploads `dist/<name>-<version>-bundle.jar`.
+- **The version**: `"version"` from `project.jsonc`. Versions with `snapshot`, `alpha` or `dev` in them are
+  published as alphas (voxel.shop: snapshots), those with `beta`, `rc` or `pre` as betas, the others as releases,
+  unless the store's configuration says otherwise.
+- **The changelog**: `--changelog`, else this version's entry in the module's `CHANGELOG.md` (the section under
+  `## <version>`, as [jpm-changeset](https://github.com/java-package-manager/jpm-changeset) writes it), else none.
+  voxel.shop gets it as HTML, the others as Markdown.
+
+In a workspace, each module with an `mc-publish.jsonc` next to its `project.jsonc` is published.
+
+## Configuration
+
+`mc-publish.jsonc` next to `project.jsonc` has one object for each store, by name. A store's type is its name, so
+`"modrinth": { ... }` publishes to Modrinth; any other name needs a `"type"`, which allows two projects on one
+store. For completion and checks in IntelliJ (with or without the [jpm plugin](https://github.com/java-package-manager/jpm-intellij)),
+VS Code and other editors, add the schema:
+
+```jsonc
+{
+  "$schema": "https://github.com/java-package-manager/mc-publish/releases/latest/download/mc-publish.schema.json",
+  "modrinth": { "project": "my-plugin", "loaders": ["paper", "folia"], "gameVersions": ["1.21.4"] },
+  "hangar": { "project": "MyPlugin", "platforms": { "paper": ["1.21-1.21.4"] } }
+}
+```
+
+Every store also takes:
+
+| Key | |
+|---|---|
+| `"type"` | The store's type when its name is not one: `modrinth`, `hangar`, `voxelshop`, `curseforge`, `bukkitdev`, `github` |
+| `"enabled"` | `false` leaves the store out, unless it is named on the command line |
+| `"name"` | The version's title; `{version}` and `{module}` are filled in (default: the version) |
+| `"changelog"` | A changelog for this store only |
+| `"token"` | The environment variable with the token, if not the usual one (see [Tokens](#tokens)) |
+| `"api"` | The store's API URL, for a staging server or a mirror |
+
+Minecraft versions in `"gameVersions"` can be exact (`"1.21.4"`), `"latest"` (the latest release), ranges
+(`"1.20.6..1.21.4"`, both ends included) or wildcards (`"1.21.x"`); Modrinth and CurseForge get the exact
+versions, from Mojang's version list.
+
+### Modrinth
+
+```jsonc
+{
+  "modrinth": {
+    "project": "my-plugin",                        // the project's slug or ID
+    "loaders": ["paper", "purpur", "folia"],
+    "gameVersions": ["1.20.6..latest"],
+    "name": "My Plugin {version}",
+    "versionType": "release",                      // release, beta or alpha (default: from the version)
+    "featured": true,
+    "dependencies": [
+      { "project": "luckperms", "type": "optional" } // required (default), optional, incompatible or embedded
+    ]
+  }
+}
+```
+
+Token: a [personal access token](https://modrinth.com/settings/pats) with the *Create versions* scope, in
+`MODRINTH_TOKEN`. To try it first, use the staging server: `"api": "https://staging-api.modrinth.com"`.
+
+### Hangar
+
+```jsonc
+{
+  "hangar": {
+    "project": "MyPlugin",                         // the project's slug
+    "channel": "Release",                          // a channel of the project (default: Release)
+    "platforms": {                                 // each platform the jar runs on, with its versions
+      "paper": ["1.20.6-1.21.4"],
+      "velocity": ["3.4"]
+    },
+    "dependencies": [
+      { "name": "Vault", "required": false, "externalUrl": "https://github.com/MilkBowl/Vault" }
+    ]
+  }
+}
+```
+
+For one platform, `"platform": "paper"` (the default) with `"gameVersions": [...]` is the same as `"platforms"`.
+Token: an [API key](https://hangar.papermc.io/auth/settings/api-keys) with the *create_version* permission, in
+`HANGAR_KEY`.
+
+### voxel.shop
+
+```jsonc
+{
+  "voxelshop": {
+    "resource": "1234",                            // the resource's ID
+    "tag": "release",                              // release, beta or snapshot (default: from the version)
+    "name": "My Plugin {version}"
+  }
+}
+```
+
+Token: an API key from voxel.shop, in `VOXELSHOP_KEY` (`POLYMART_KEY` is read too).
+
+### CurseForge and BukkitDev
+
+```jsonc
+{
+  "curseforge": {
+    "project": "123456",                           // the project's numeric ID
+    "gameVersions": ["1.21.x"],                    // names as CurseForge lists them, or their IDs
+    "loaders": ["Bukkit", "Paper"],
+    "java": 21,
+    "releaseType": "release",                      // release, beta or alpha (default: from the version)
+    "relations": [
+      { "slug": "vault", "type": "requiredDependency" }
+    ]
+  },
+  "bukkitdev": {                                   // the same API on dev.bukkit.org
+    "project": "654321",
+    "gameVersions": ["1.21.4"]
+  }
+}
+```
+
+`"environments"` (`["Server"]`) and `"manual": true` (release by hand once approved) are optional. Token: an
+[API token](https://legacy.curseforge.com/account/api-tokens) in `CURSEFORGE_TOKEN`; BukkitDev's from
+[dev.bukkit.org](https://dev.bukkit.org/account/api-tokens), in `MC_PUBLISH_BUKKITDEV_TOKEN`.
+
+### GitHub releases
+
+```jsonc
+{
+  "github": {
+    "repository": "me/my-plugin",                  // default: GITHUB_REPOSITORY, set in GitHub Actions
+    "tag": "{version}",                            // the release's tag (default: the version)
+    "draft": false,
+    "prerelease": false                            // default: true for versions that are not releases
+  }
+}
+```
+
+The jar is attached to the tag's release, which is created with the changelog as its notes when there is none.
+Token: `GITHUB_TOKEN` (in Actions, `${{ github.token }}` with `contents: write`).
+
+### Two projects on one store
+
+```jsonc
+{
+  "modrinth": { "project": "my-plugin", "loaders": ["paper"], "gameVersions": ["1.21.4"] },
+  "modrinth-legacy": {
+    "type": "modrinth",
+    "project": "my-plugin-legacy",
+    "loaders": ["spigot"],
+    "gameVersions": ["1.8.8"],
+    "token": "MODRINTH_LEGACY_TOKEN"
+  }
+}
+```
+
+## Tokens
+
+Tokens never go in `mc-publish.jsonc`; they come from the environment. For a store, the first that is set of:
+
+1. the variable named in its `"token"`;
+2. `MC_PUBLISH_<STORE>_TOKEN`, with the store's name upper-cased and other characters as `_`
+   (`MC_PUBLISH_MODRINTH_LEGACY_TOKEN`);
+3. the store's usual variable: `MODRINTH_TOKEN`, `HANGAR_KEY`, `VOXELSHOP_KEY`, `CURSEFORGE_TOKEN` or `GITHUB_TOKEN`,
+   as MCReleaser reads them.
+
+## GitHub Actions
+
+[setup-jpm](https://github.com/java-package-manager/setup-jpm) installs jpm and the project's extensions; then one
+step publishes everywhere. This workflow publishes each GitHub release that is published:
+
+```yaml
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write   # attaches the jar to the release (the "github" store)
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: java-package-manager/setup-jpm@v1
+        with:
+          java: "21"
+
+      - name: Publish to the plugin stores
+        run: jpm mc-publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          HANGAR_KEY: ${{ secrets.HANGAR_KEY }}
+          VOXELSHOP_KEY: ${{ secrets.VOXELSHOP_KEY }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+```
+
+Add the tokens under *Settings → Secrets and variables → Actions*. When a store fails, the step fails after
+trying every other store, and its log says which one and why; `jpm mc-publish <store>` publishes only that one again.
+
+### With jpm-changeset
+
+With [jpm-changeset](https://github.com/java-package-manager/jpm-changeset) and
+[changeset-action](https://github.com/java-package-manager/changeset-action), a merged *Version* pull request tags
+the release and writes its `CHANGELOG.md` entry, which becomes the stores' changelog:
+
+```yaml
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: java-package-manager/setup-jpm@v1
+        with:
+          java: "21"
+
+      - id: changeset
+        uses: java-package-manager/changeset-action@v1
+        with:
+          publish: false   # only tag; the plugin stores are next
+
+      - name: Publish to the plugin stores
+        if: steps.changeset.outputs.published == 'true'
+        run: jpm mc-publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          HANGAR_KEY: ${{ secrets.HANGAR_KEY }}
+```
+
+## Developing
+
+```sh
+jpm check     # the checks (jpm-format's formatting and lint, every change has a changeset), then the tests
+jpm format    # format the sources with jpm-format
+jpm changeset # describe a change for the changelog
+jpm build
+JPM_EXE=jpm JPM_PROJECT_DIR=/path/to/a/plugin jpm start -- --dry-run
+```
+
+The sources have no `//` or `/* */` comments: decisions go into [docs/adr](docs/adr), explanations into Javadoc.
+`mc-publish.schema.json` must list exactly the keys each store takes; a test checks it.
+
+## Releasing
+
+Releases come from changesets: `jpm changeset` adds one to a pull request, and once merged, CI keeps a
+*Version* pull request with the new version and `CHANGELOG.md`. Merging it tags the commit and creates a GitHub
+release with `mc-publish.schema.json`, for its stable URL. jpm installs extensions from their Git source, so the
+tag is the release: `jpm add github:java-package-manager/mc-publish` installs the newest tag.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

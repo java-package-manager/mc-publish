@@ -1,0 +1,177 @@
+package dev.jpm.mcpublish;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+
+/**
+ * A store a release is uploaded to. Each one reads its object in mc-publish.jsonc, and its token from the environment.
+ */
+public abstract class Store {
+    /**
+     * The keys every store takes: "type", "enabled", "name" (the version's title), "changelog", "token" (the
+     * environment variable with the token) and "api" (the store's API, for a staging server or a mirror).
+     */
+    public static final Set<String> COMMON_KEYS = Set.of("type", "enabled", "name", "changelog", "token", "api");
+
+    /**
+     * The store types, by "type".
+     */
+    public static final Set<String> TYPES = Set.of("modrinth", "hangar", "voxelshop", "curseforge", "bukkitdev", "github");
+
+    /**
+     * What every store gets.
+     *
+     * @param http     the HTTP client
+     * @param env      the environment variables
+     * @param versions Minecraft's versions
+     */
+    public record Context(Http http, UnaryOperator<String> env, GameVersions versions) {
+    }
+
+    /**
+     * Its object in mc-publish.jsonc.
+     */
+    protected final Config.StoreConfig config;
+    /**
+     * What it gets to work with.
+     */
+    protected final Context context;
+
+    /**
+     * @param config  its object in mc-publish.jsonc
+     * @param context what it gets to work with
+     */
+    protected Store(Config.StoreConfig config, Context context) {
+        this.config = config;
+        this.context = context;
+    }
+
+    /**
+     * Makes the store a configuration names, checking its keys.
+     *
+     * @param config  its object in mc-publish.jsonc
+     * @param context what it gets to work with
+     * @return the store
+     */
+    public static Store of(Config.StoreConfig config, Context context) {
+        return switch (config.type()) {
+            case "modrinth" -> new Modrinth(config, context);
+            case "hangar" -> new Hangar(config, context);
+            case "voxelshop", "voxel.shop", "polymart" -> new VoxelShop(config, context);
+            case "curseforge", "bukkitdev" -> new CurseForge(config, context);
+            case "github" -> new GitHub(config, context);
+            default -> throw config.error("unknown store type \"" + config.type() + "\"; set \"type\" to one of "
+                    + String.join(", ", TYPES.stream().sorted().toList()));
+        };
+    }
+
+    /**
+     * @param type a store type
+     * @return the keys it takes besides {@link #COMMON_KEYS}
+     */
+    public static Set<String> keys(String type) {
+        return switch (type) {
+            case "modrinth" -> Modrinth.KEYS;
+            case "hangar" -> Hangar.KEYS;
+            case "voxelshop" -> VoxelShop.KEYS;
+            case "curseforge", "bukkitdev" -> CurseForge.KEYS;
+            case "github" -> GitHub.KEYS;
+            default -> throw new IllegalArgumentException(type);
+        };
+    }
+
+    /**
+     * @return the name of its key in mc-publish.jsonc
+     */
+    public String name() {
+        return config.name();
+    }
+
+    /**
+     * @return where it publishes to, for messages
+     */
+    public abstract String describe();
+
+    /**
+     * What it would send for a release, without sending anything: shown by --dry-run.
+     *
+     * @param release the release
+     * @return the request's metadata
+     */
+    public abstract Map<String, Object> preview(Release release);
+
+    /**
+     * Uploads a release.
+     *
+     * @param release the release
+     * @return where it can be seen, or a short description of what was published
+     */
+    public abstract String publish(Release release);
+
+    /**
+     * @return the environment variables the store's token is usually in, such as MODRINTH_TOKEN
+     */
+    protected abstract List<String> usualTokens();
+
+    /**
+     * The token, from the environment variable in "token", else MC_PUBLISH_&lt;NAME&gt;_TOKEN, else the variables the
+     * store usually uses ({@link #usualTokens()}).
+     *
+     * @return the token
+     */
+    protected String token() {
+        List<String> fallbacks = usualTokens();
+        String named = config.string("token", null);
+        if (named != null) {
+            if (named.startsWith("$")) named = named.substring(1);
+            String v = env(named);
+            if (v == null) throw config.error("the environment variable " + named + " (\"token\") is not set");
+            return v;
+        }
+        String own = "MC_PUBLISH_" + config.name().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "_") + "_TOKEN";
+        String v = env(own);
+        if (v != null) return v;
+        for (String f : fallbacks) {
+            v = env(f);
+            if (v != null) return v;
+        }
+        throw config.error("no token: set " + own + (fallbacks.isEmpty() ? "" : " or " + String.join(" or ", fallbacks)));
+    }
+
+    /**
+     * @param name an environment variable
+     * @return its value, or null when it is unset or blank
+     */
+    protected String env(String name) {
+        String v = context.env().apply(name);
+        return v == null || v.isBlank() ? null : v;
+    }
+
+    /**
+     * @param def the store's own default URL
+     * @return the API's base URL, without a trailing slash: "api", else the default
+     */
+    protected String api(String def) {
+        String url = config.string("api", def);
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    /**
+     * @param release the release
+     * @return the version's title: "name" with {version} and {module} filled in, else the version
+     */
+    protected String title(Release release) {
+        return release.expand(config.string("name", "{version}"));
+    }
+
+    /**
+     * @param release the release
+     * @return the changelog: "changelog" in the store's object, else the release's
+     */
+    protected String changelog(Release release) {
+        return release.expand(config.string("changelog", release.changelog()));
+    }
+}

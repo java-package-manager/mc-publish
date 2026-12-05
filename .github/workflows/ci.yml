@@ -1,0 +1,97 @@
+name: CI
+
+# Every commit to main and every pull request runs the full check, once. Releases come from changesets only (the
+# release job); nothing else creates tags.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # the whole history, so `jpm changeset status --check` (part of `jpm check`) can compare with origin/main
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: java-package-manager/setup-jpm@v1
+        with:
+          java: "21"
+
+      # every check of jpm and its extensions (jpm-format's formatting and lint, every change has a changeset),
+      # then the tests
+      - name: Check
+        run: jpm check --frozen
+
+      - name: Build
+        run: jpm build
+
+      - name: Dry run on a sample plugin
+        run: |
+          set -eux
+          demo="$RUNNER_TEMP/demo"
+          mkdir -p "$demo/src/demo"
+          printf '{ "name": "demo", "version": "1.0.0-beta.1" }\n' > "$demo/project.jsonc"
+          printf 'package demo;\n\npublic class Demo {\n}\n' > "$demo/src/demo/Demo.java"
+          printf '## 1.0.0-beta.1\n\n- First\n' > "$demo/CHANGELOG.md"
+          cat > "$demo/mc-publish.jsonc" <<'JSONC'
+          {
+            "modrinth": { "project": "demo", "loaders": ["paper"], "gameVersions": ["1.20.6..1.21.4"] },
+            "hangar": { "project": "Demo", "platforms": { "paper": ["1.21-1.21.4"] } },
+            "voxelshop": { "resource": "1" },
+            "curseforge": { "project": "1", "gameVersions": ["1.21.4"] },
+            "github": { "repository": "me/demo" }
+          }
+          JSONC
+          (cd "$demo" && jpm build)
+          JPM_EXE=jpm JPM_PROJECT_DIR="$demo" jpm start -- --dry-run --no-build | tee "$RUNNER_TEMP/out.txt"
+          grep -q '"version_type": "beta"' "$RUNNER_TEMP/out.txt"
+          grep -q -- '- First' "$RUNNER_TEMP/out.txt"
+
+  # jpm-changeset: while changesets are pending, keep a "Version" pull request with the bumped version and
+  # CHANGELOG.md; once it is merged, tag the commit and create a GitHub release with the changelog entry and the
+  # schema. jpm installs extensions from their Git source, so the tag is the release: it is what
+  # `jpm add github:java-package-manager/mc-publish` resolves. Nothing goes to a Maven repository.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: java-package-manager/setup-jpm@v1
+        with:
+          java: "21"
+
+      # The GitHub App pushes the version branch and opens its pull request: GitHub starts no workflows for either
+      # when they come from the default token
+      - id: changeset
+        uses: java-package-manager/changeset-action@v1
+        with:
+          app-client-id: ${{ vars.CHANGESET_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.CHANGESET_APP_PRIVATE_KEY }}
+
+      # gives the schema a stable URL: releases/latest/download/mc-publish.schema.json
+      - name: Attach the schema to the release
+        if: steps.changeset.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ steps.changeset.outputs.tags }}
+        run: |
+          for tag in $TAGS; do
+            gh release upload "$tag" mc-publish.schema.json --clobber
+          done

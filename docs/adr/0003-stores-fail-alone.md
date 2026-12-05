@@ -1,0 +1,16 @@
+# 0003. A failing store does not stop the others
+
+Status: accepted
+
+Publishing to several stores is not a transaction: there is no way to take a version back from Modrinth when
+Hangar refuses it afterwards. Stopping at the first failure would only leave the later stores without the
+release, and re-running would fail on the stores that already have it. So every store is tried, whatever
+happened to the ones before it: a store whose object is invalid, whose token is missing or whose upload is
+refused is reported, and the next one runs. The exit code is 1 when any store failed, after all were tried, and
+`jpm mc-publish <store>` publishes to the failed one again.
+
+What concerns every store stops the run before anything is uploaded: an `mc-publish.jsonc` that is not valid
+JSONC, a store named on the command line that does not exist, and a failing `jpm build`.
+
+Stores run one after the other, not in parallel, so the log reads in order and a rate limit is not hit by
+several uploads at once.

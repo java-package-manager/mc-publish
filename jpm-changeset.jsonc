@@ -1,0 +1,2 @@
+// a release is a tag, which `jpm add` installs from: `jpm changeset publish` only tags
+{ "tagOnly": true }
