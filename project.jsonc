@@ -2,7 +2,7 @@
 {
   "name": "jpm-mc-publish",
   "group": "dev.jpm",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "MIT",
   "description": "Publish the jar of jpm build to Minecraft plugin stores: Modrinth, Hangar, voxel.shop, CurseForge and GitHub releases",
   "url": "https://github.com/java-package-manager/mc-publish",
