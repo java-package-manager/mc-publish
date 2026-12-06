@@ -14,9 +14,11 @@ import java.util.function.Function;
  * @param dir       the module's folder, which paths in mc-publish.jsonc are relative to
  * @param detected  the loaders and versions found in the module's dependencies and resources
  * @param jars      the jar of jpm build of each module of the project, by name
+ * @param tag       the Git tag jpm changeset publish gives this version: the version alone in a project of one module,
+ *                  else {@code <module>@<version>}
  */
 public record Release(String module, String version, String changelog, Path file, Path dir, Detected detected,
-                      Function<String, Path> jars) {
+                      Function<String, Path> jars, String tag) {
     /**
      * The kind of release its version suggests: {@code alpha} for snapshots and alphas, {@code beta} for betas,
      * release candidates and pre-releases, else {@code release}.

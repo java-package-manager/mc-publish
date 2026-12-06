@@ -48,7 +48,7 @@ final class GitHub extends Store {
 
     private Map<String, Object> release(Release release) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("tag_name", release.expand(config.string("tag", "{version}")));
+        body.put("tag_name", release.expand(config.string("tag", release.tag())));
         String sha = env("GITHUB_SHA");
         if (sha != null && !sha.isBlank()) body.put("target_commitish", sha);
         body.put("name", title(release));
