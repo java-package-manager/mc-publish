@@ -30,11 +30,13 @@
         ],
         "options": {
           "--module": {
+            "short": "-m",
             "argument": "module",
             "repeatable": true,
             "description": "Publish only this module; default: every module with an mc-publish.jsonc"
           },
           "--dry-run": {
+            "short": "-n",
             "repeatable": false,
             "description": "Check the configuration and show what would be uploaded, without uploading"
           },
