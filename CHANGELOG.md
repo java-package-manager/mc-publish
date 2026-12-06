@@ -1,5 +1,11 @@
 # jpm-mc-publish
 
+## 0.6.0
+
+### Minor Changes
+
+- `-m` and `-n` work again for `--module` and `--dry-run`, on `jpm mc-publish` and on `jpm publish`; needs jpm 0.24.0
+
 ## 0.5.0
 
 ### Minor Changes
