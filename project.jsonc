@@ -70,7 +70,7 @@
     "org.junit.jupiter:junit-jupiter": "5.11.4"
   },
   "extensions": {
-    "github:java-package-manager/jpm-changeset": "^0.5.0",
-    "github:java-package-manager/jpm-format": "^0.10.0"
+    "github:java-package-manager/jpm-changeset": "#extension-manifest",
+    "github:java-package-manager/jpm-format": "#extension-manifest"
   }
 }
