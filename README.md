@@ -15,8 +15,10 @@ the rest are still published, and `jpm mc-publish` reports every outcome and exi
 The uploads follow [MCReleaser](https://github.com/HSGamer/MCReleaser)'s, configured in a file instead of
 environment variables, with what the Gradle plugins of Modrinth ([Minotaur](https://github.com/modrinth/minotaur)) and
 Hangar ([hangar-publish-plugin](https://github.com/HangarMC/hangar-publish-plugin)) add: loaders and versions found
-in the project, synced project pages, more files, and a jar for each Hangar platform. It is a jpm extension: jpm runs `jpm mc-publish` as `jpm-mc-publish`, and it reads the project
-through jpm's protocol (`jpm api`). Its one dependency is jpm's client, `dev.jpm:jpm-api`.
+in the project, synced project pages, more files, and a jar for each Hangar platform. It is a jpm extension: its
+`project.jsonc` declares the command `jpm mc-publish`, which also answers `jpm publish` (with every other extension
+on that alias, such as [maven-publish](https://github.com/java-package-manager/maven-publish)), and it reads the
+project through jpm's protocol (`jpm api`). Its one dependency is jpm's client, `dev.jpm:jpm-api`.
 
 ## Install
 
@@ -35,14 +37,17 @@ jpm mc-publish                  # build, then publish to every store in mc-publi
 jpm mc-publish modrinth hangar  # only these stores
 jpm mc-publish --dry-run        # check the configuration and show what each store would get
 jpm mc-publish --sync-only      # only update the project pages from README.md and co.
+jpm publish                     # the same as jpm mc-publish, together with every other extension on publish
 ```
+
+jpm runs `jpm build --bundle` before either. `jpm publish` takes the options below but no store names, since they
+are arguments of `jpm mc-publish` alone. `jpm publish --module <name>` for a module without an `mc-publish.jsonc`
+does nothing (and says nothing), so the other extensions on `publish` handle it.
 
 ```
 store                    A store's name in mc-publish.jsonc. Without one: every store
 --module <name>          Publish only this module (repeatable); default: every module with an mc-publish.jsonc
 --dry-run                Check the configuration and show what would be uploaded, without uploading
---no-build               Use the jar already in dist/
---bundle                 Upload the bundle jar of jpm build --bundle (default for "package": "bundle")
 --file <path>            Upload this file instead of the jar of jpm build
 --changelog <text>       The changelog (default: this version's entry in CHANGELOG.md)
 --changelog-file <path>  Read the changelog from this Markdown file
@@ -51,9 +56,9 @@ store                    A store's name in mc-publish.jsonc. Without one: every 
 
 What is uploaded:
 
-- **The jar**: `dist/<name>-<version>.jar` from `jpm build`, which `jpm mc-publish` runs first. A plugin that ships
-  its dependencies is a flat bundle: with `"package": "bundle"` in `project.jsonc` (or `--bundle`),
-  `jpm mc-publish` runs `jpm build --bundle` and uploads `dist/<name>-<version>-bundle.jar`.
+- **The jar**: `dist/<name>-<version>.jar` from `jpm build --bundle`, which jpm runs first. A plugin that ships
+  its dependencies is a flat bundle: with `"package": "bundle"` in `project.jsonc`, `jpm mc-publish` uploads
+  `dist/<name>-<version>-bundle.jar` instead.
 - **The version**: `"version"` from `project.jsonc`. Versions with `snapshot`, `alpha` or `dev` in them are
   published as alphas (voxel.shop: snapshots), those with `beta`, `rc` or `pre` as betas, the others as releases,
   unless the store's configuration says otherwise.
@@ -327,8 +332,10 @@ trying every other store, and its log says which one and why; `jpm mc-publish <s
 ### With jpm-changeset
 
 With [jpm-changeset](https://github.com/java-package-manager/jpm-changeset) and
-[changeset-action](https://github.com/java-package-manager/changeset-action), a merged *Version* pull request tags
-the release and writes its `CHANGELOG.md` entry, which becomes the stores' changelog:
+[changeset-action](https://github.com/java-package-manager/changeset-action), a merged *Version* pull request writes
+the release's `CHANGELOG.md` entry, which becomes the stores' changelog. changeset-action runs
+`jpm changeset publish`, which runs `jpm publish --module <name>` for every released module and tags it, so
+mc-publish needs no step of its own; the tokens go to the changeset-action step:
 
 ```yaml
 name: Release
@@ -349,15 +356,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - id: changeset
-        uses: java-package-manager/changeset-action@v1
-        with:
-          publish: false   # only tag; the plugin stores are next
-
-      # changeset-action installed jpm, and it stays on the PATH
-      - name: Publish to the plugin stores
-        if: steps.changeset.outputs.published == 'true'
-        run: jpm mc-publish
+      - uses: java-package-manager/changeset-action@v1
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}

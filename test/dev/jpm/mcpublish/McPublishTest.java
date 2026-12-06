@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -360,15 +361,40 @@ class McPublishTest {
 
     @Test
     void optionsParse() {
-        Main.Options o = Main.parse(List.of("modrinth", "--module=core", "-n", "--changelog", "text", "--file", "a.jar", "--bundle"));
+        Main.Options o = Main.parse(List.of("modrinth", "--module=core", "-n", "--changelog", "text", "--file", "a.jar"));
         assertEquals(List.of("modrinth"), o.stores());
         assertEquals(List.of("core"), o.modules());
         assertTrue(o.dryRun());
         assertEquals("text", o.changelog());
         assertEquals(Path.of("a.jar"), o.file());
-        assertTrue(o.bundle());
         assertThrows(McPublishException.class, () -> Main.parse(List.of("--nope")));
+        assertThrows(McPublishException.class, () -> Main.parse(List.of("--no-build")));
         assertThrows(McPublishException.class, () -> Main.parse(List.of("--changelog", "a", "--changelog-file", "b")));
+    }
+
+    dev.jpm.api.model.Module module(String name, String packaging) throws IOException {
+        Path d = Files.createDirectories(dir.resolve(name));
+        return new dev.jpm.api.model.Module(name, null, "1.0.0", null, null, null, d, name, null, packaging, null, Map.of(), null,
+                d.resolve("dist/" + name + "-1.0.0.jar"), null, List.of(), List.of(), List.of(), List.of(), Map.of(), null);
+    }
+
+    @Test
+    void aModuleNamedWithoutAConfigurationHasNothingToDo() throws IOException {
+        dev.jpm.api.model.Module plugin = module("plugin", "bundle"), library = module("library", null);
+        Files.writeString(plugin.dir().resolve(Config.FILE), "{ \"modrinth\": { \"project\": \"p\" } }");
+        dev.jpm.api.model.Project project = new dev.jpm.api.model.Project(dir, "w", "1.0.0", true, List.of(), Map.of(), List.of(),
+                List.of(plugin, library), false);
+        assertEquals(List.of(), Main.targets(project, Main.parse(List.of("--module", "library"))));
+        assertEquals(List.of("plugin"), Main.targets(project, Main.parse(List.of("--module", "library", "--module", "plugin")))
+                .stream().map(t -> t.module().name()).toList());
+        assertEquals(List.of("plugin"), Main.targets(project, Main.parse(List.of())).stream().map(t -> t.module().name()).toList());
+        assertThrows(McPublishException.class, () -> Main.targets(project, Main.parse(List.of("--module", "nope"))));
+        dev.jpm.api.model.Project libraryOnly = new dev.jpm.api.model.Project(dir, "w", "1.0.0", true, List.of(), Map.of(),
+                List.of(), List.of(library), false);
+        assertTrue(assertThrows(McPublishException.class, () -> Main.targets(libraryOnly, Main.parse(List.of()))).getMessage()
+                .startsWith("Nothing to publish"));
+        assertEquals("plugin-1.0.0-bundle.jar", Main.jar(plugin).getFileName().toString());
+        assertEquals("library-1.0.0.jar", Main.jar(library).getFileName().toString());
     }
 
     @Test
@@ -379,15 +405,35 @@ class McPublishTest {
     }
 
     @Test
-    void theDescriptorListsEveryOptionOfTheHelp() throws IOException {
+    void theManifestDeclaresEveryOptionAndArgumentOfTheHelp() throws IOException {
         Map<String, Object> manifest = (Map<String, Object>) Jsonc.parse(Files.readString(Path.of("project.jsonc")));
-        Map<String, Object> command = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) manifest.get("extension"))
-                .get("commands")).get("mc-publish");
-        Set<String> described = new TreeSet<>(((Map<String, Object>) command.get("options")).keySet());
-        Set<String> help = new TreeSet<>();
-        Matcher m = Pattern.compile("^ {2}(--[a-z-]+)", Pattern.MULTILINE).matcher(Main.HELP);
-        while (m.find()) help.add(m.group(1));
-        assertEquals(help, described);
+        Map<String, Object> extension = (Map<String, Object>) manifest.get("extension");
+        assertEquals("java-package-manager/mc-publish", extension.get("id"));
+        Map<String, Object> command = (Map<String, Object>) ((Map<String, Object>) extension.get("commands")).get("mc-publish");
+        assertEquals(List.of("java:" + Main.class.getName()), command.get("run"));
+        assertEquals(List.of("build --bundle"), command.get("requires"));
+        assertEquals(List.of("publish"), command.get("aliases"));
+
+        Map<String, Object> options = (Map<String, Object>) command.get("options");
+        Map<String, String> help = new TreeMap<>();
+        Matcher m = Pattern.compile("^ {2}(--[a-z-]+)(?: <([a-z]+)>)?", Pattern.MULTILINE).matcher(Main.HELP);
+        while (m.find()) help.put(m.group(1), m.group(2) == null ? "" : m.group(2));
+        assertEquals(help.keySet(), new TreeSet<>(options.keySet()));
+        Map<String, String> kinds = Map.of("--module", "module", "--file", "file", "--changelog-file", "file");
+        for (Map.Entry<String, String> e : help.entrySet()) {
+            Map<String, Object> option = (Map<String, Object>) options.get(e.getKey());
+            Object kind = option.get("argument");
+            if (e.getValue().isEmpty()) assertNull(kind, e.getKey());
+            else assertEquals(kinds.getOrDefault(e.getKey(), "text"), kind, e.getKey());
+            assertEquals(e.getKey().equals("--module"), option.get("repeatable"), e.getKey());
+            assertFalse(((String) option.get("description")).isBlank(), e.getKey());
+        }
+
+        List<Map<String, Object>> arguments = (List<Map<String, Object>>) command.get("arguments");
+        assertEquals(1, arguments.size());
+        assertEquals("store", arguments.getFirst().get("name"));
+        assertTrue((Boolean) arguments.getFirst().get("repeatable"));
+        assertTrue(Pattern.compile("^ {2}store ", Pattern.MULTILINE).matcher(Main.HELP).find());
     }
 
     @Test

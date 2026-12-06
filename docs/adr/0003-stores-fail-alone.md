@@ -10,7 +10,8 @@ refused is reported, and the next one runs. The exit code is 1 when any store fa
 `jpm mc-publish <store>` publishes to the failed one again.
 
 What concerns every store stops the run before anything is uploaded: an `mc-publish.jsonc` that is not valid
-JSONC, a store named on the command line that does not exist, and a failing `jpm build`.
+JSONC and a store named on the command line that does not exist. A failing `jpm build` stops it before it starts,
+since jpm runs the build first ([0004](0004-jpm-builds-first.md)).
 
 Stores run one after the other, not in parallel, so the log reads in order and a rate limit is not hit by
 several uploads at once.
