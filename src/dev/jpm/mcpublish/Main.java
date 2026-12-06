@@ -365,7 +365,8 @@ public final class Main {
                 if (other.name().equals(name)) return jar(other);
             throw new McPublishException("No module named \"" + name + "\" (\"module\" in " + Config.FILE + ")");
         };
-        return new Release(m.name(), m.version(), changelog.strip(), file, m.dir(), detected, jars);
+        String tag = project.modules().size() == 1 ? m.version() : m.name() + "@" + m.version();
+        return new Release(m.name(), m.version(), changelog.strip(), file, m.dir(), detected, jars, tag);
     }
 
     static dev.jpm.api.model.Project load(String jpm, Path dir) {

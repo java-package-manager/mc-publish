@@ -94,7 +94,7 @@ class McPublishTest {
     Release release(String version, Detected detected) throws IOException {
         Path jar = dir.resolve("plugin-" + version + ".jar");
         if (!Files.exists(jar)) Files.write(jar, "PK-jar-bytes".getBytes(StandardCharsets.UTF_8));
-        return new Release("plugin", version, "### Patch Changes\n\n- Fix `a` bug", jar, dir, detected, name -> dir.resolve(name + ".jar"));
+        return new Release("plugin", version, "### Patch Changes\n\n- Fix `a` bug", jar, dir, detected, name -> dir.resolve(name + ".jar"), "plugin@" + version);
     }
 
     Config config(String jsonc) {
@@ -255,9 +255,9 @@ class McPublishTest {
         List<Main.Outcome> out = Main.publish(release("1.0.0"), c.stores(), false, false, context());
         assertTrue(out.getFirst().ok(), out.toString());
         assertEquals("https://github.com/me/plugin/releases/tag/1.0.0", out.getFirst().message());
-        only("GET", "/gh/repos/me/plugin/releases/tags/1.0.0");
+        only("GET", "/gh/repos/me/plugin/releases/tags/plugin@1.0.0");
         Map<String, Object> created = (Map<String, Object>) Jsonc.parse(only("POST", "/gh/repos/me/plugin/releases").body());
-        assertEquals("1.0.0", created.get("tag_name"));
+        assertEquals("plugin@1.0.0", created.get("tag_name"), "the tag jpm changeset publish gives the version");
         assertEquals("abc123", created.get("target_commitish"));
         assertEquals(Boolean.FALSE, created.get("prerelease"));
         Call asset = only("POST", "/up/assets");
@@ -651,7 +651,7 @@ class McPublishTest {
         Files.writeString(dir.resolve("extra.zip"), "zip");
         routes.put("GET /gh/repos/me/plugin/releases/tags/1.0.0", c -> ok("{ \"upload_url\": \"" + url + "/up/assets{?name,label}\" }"));
         routes.put("POST /up/assets", c -> new Object[]{201, "{}"});
-        Config c = config("{ \"github\": { \"api\": \"$URL/gh\", \"repository\": \"me/plugin\", \"additionalFiles\": [\"extra.zip\"] } }");
+        Config c = config("{ \"github\": { \"api\": \"$URL/gh\", \"repository\": \"me/plugin\", \"tag\": \"{version}\", \"additionalFiles\": [\"extra.zip\"] } }");
         Main.Outcome out = Main.publish(release("1.0.0"), c.stores(), false, false, context()).getFirst();
         assertTrue(out.ok(), out.toString());
         assertEquals(List.of("/up/assets?name=plugin-1.0.0.jar", "/up/assets?name=extra.zip"),

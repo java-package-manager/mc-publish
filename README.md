@@ -254,7 +254,7 @@ Token: an API key from voxel.shop, in `VOXELSHOP_KEY` (`POLYMART_KEY` is read to
 {
   "github": {
     "repository": "me/my-plugin",                  // default: GITHUB_REPOSITORY, set in GitHub Actions
-    "tag": "{version}",                            // the release's tag (default: the version)
+    "tag": "{version}",                            // the release's tag (default: the tag of jpm changeset publish)
     "draft": false,
     "prerelease": false,                           // default: true for versions that are not releases
     "additionalFiles": ["dist/{module}-{version}-sources.jar"] // more assets
@@ -263,7 +263,10 @@ Token: an API key from voxel.shop, in `VOXELSHOP_KEY` (`POLYMART_KEY` is read to
 ```
 
 The jar is attached to the tag's release, which is created with the changelog as its notes when there is none. A tag
-that does not exist yet is created on `GITHUB_SHA` (in GitHub Actions, the commit the workflow runs on).
+that does not exist yet is created on `GITHUB_SHA` (in GitHub Actions, the commit the workflow runs on). The tag is
+the one `jpm changeset publish` gives the version (`1.2.0`, or `plugin@1.2.0` in a workspace of several modules), so
+[changeset-action](https://github.com/java-package-manager/changeset-action) finds the release and adds to it
+rather than making a second one.
 Token: `GITHUB_TOKEN` (in Actions, `${{ github.token }}` with `contents: write`).
 
 ### Two projects on one store
