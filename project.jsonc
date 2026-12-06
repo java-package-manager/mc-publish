@@ -9,26 +9,52 @@
   "java": "21",
   "main": "dev.jpm.mcpublish.Main",
   "defineClass": "dev.jpm.mcpublish.BuildConfig",
-  // what IDEs show for `jpm mc-publish` (jpm's extensions/list); McPublishTest checks it lists every option of the help
+  // what jpm runs for `jpm mc-publish` and on the `publish` alias, after `jpm build --bundle`; McPublishTest checks
+  // that it declares every option and argument of the help
   "extension": {
+    "id": "java-package-manager/mc-publish",
     "description": "Publish Minecraft plugins to Modrinth, Hangar, voxel.shop, CurseForge and GitHub releases",
     "commands": {
       "mc-publish": {
-        "description": "Build, then upload the jar to every store in mc-publish.jsonc (or the stores named); a failing store does not stop the others",
+        "description": "Upload the jar of jpm build to every store in mc-publish.jsonc (or the stores named); a failing store does not stop the others",
+        "run": ["java:dev.jpm.mcpublish.Main"],
+        "requires": ["build --bundle"],
+        "aliases": ["publish"],
+        "arguments": [
+          {
+            "name": "store",
+            "description": "A store's name in mc-publish.jsonc (only through jpm mc-publish). Without one: every store",
+            "repeatable": true,
+            "required": false
+          }
+        ],
         "options": {
-          "--module": { "argument": "name", "description": "Publish only this module (repeatable)" },
-          "--dry-run": { "description": "Check the configuration and show what would be uploaded, without uploading" },
-          "--no-build": { "description": "Use the jar already in dist/" },
-          "--bundle": {
-            "description": "Upload the bundle jar of jpm build --bundle (default for \"package\": \"bundle\")"
+          "--module": {
+            "argument": "module",
+            "repeatable": true,
+            "description": "Publish only this module; default: every module with an mc-publish.jsonc"
           },
-          "--file": { "argument": "path", "description": "Upload this file instead of the jar of jpm build" },
+          "--dry-run": {
+            "repeatable": false,
+            "description": "Check the configuration and show what would be uploaded, without uploading"
+          },
+          "--file": {
+            "argument": "file",
+            "repeatable": false,
+            "description": "Upload this file instead of the jar of jpm build"
+          },
           "--changelog": {
             "argument": "text",
+            "repeatable": false,
             "description": "The changelog (default: this version's entry in CHANGELOG.md)"
           },
-          "--changelog-file": { "argument": "path", "description": "Read the changelog from this Markdown file" },
+          "--changelog-file": {
+            "argument": "file",
+            "repeatable": false,
+            "description": "Read the changelog from this Markdown file"
+          },
           "--sync-only": {
+            "repeatable": false,
             "description": "Only sync the project pages (Modrinth's \"body\", Hangar's \"page\" and \"pages\"); upload nothing"
           }
         }

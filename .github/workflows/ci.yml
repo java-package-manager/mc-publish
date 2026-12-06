@@ -53,7 +53,7 @@ jobs:
           }
           JSONC
           (cd "$demo" && jpm build)
-          JPM_EXE=jpm JPM_PROJECT_DIR="$demo" jpm start -- --dry-run --no-build | tee "$RUNNER_TEMP/out.txt"
+          JPM_EXE=jpm JPM_PROJECT_DIR="$demo" jpm start -- --dry-run | tee "$RUNNER_TEMP/out.txt"
           grep -q '"version_type": "beta"' "$RUNNER_TEMP/out.txt"
           grep -q -- '- First' "$RUNNER_TEMP/out.txt"
 

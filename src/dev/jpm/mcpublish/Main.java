@@ -6,8 +6,6 @@ import dev.jpm.api.client.LoadOptions;
 import dev.jpm.api.json.Jsonc;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,9 +21,10 @@ import java.util.function.UnaryOperator;
 /**
  * {@code jpm mc-publish}: uploads the jar of {@code jpm build} to every store in mc-publish.jsonc.
  *
- * <p>jpm runs it as an extension (any unknown command {@code jpm foo} runs {@code jpm-foo}). It reads the project with
- * jpm's protocol ({@code jpm api}), builds it, and publishes each module that has an mc-publish.jsonc. Every store is
- * tried, whatever happened to the ones before it; the exit code is 1 when any of them failed.
+ * <p>jpm runs it for {@code jpm mc-publish} and on the {@code jpm publish} alias, as the {@code "extension"} block of
+ * its project.jsonc declares, after {@code jpm build --bundle}. It reads the project with jpm's protocol
+ * ({@code jpm api}) and publishes each module that has an mc-publish.jsonc. Every store is tried, whatever happened to
+ * the ones before it; the exit code is 1 when any of them failed.
  */
 public final class Main {
     /**
@@ -37,12 +36,11 @@ public final class Main {
             jpm mc-publish - publish Minecraft plugins to Modrinth, Hangar, voxel.shop, CurseForge and GitHub releases
 
             Usage: jpm mc-publish [store...] [options]
+                   jpm publish [options]      (with every other extension on the publish alias)
 
               store                   A store's name in mc-publish.jsonc. Without one: every store
               --module <name>         Publish only this module (repeatable); default: every module with an mc-publish.jsonc
               --dry-run               Check the configuration and show what would be uploaded, without uploading
-              --no-build              Use the jar already in dist/
-              --bundle                Upload the bundle jar of jpm build --bundle (default for "package": "bundle")
               --file <path>           Upload this file instead of the jar of jpm build
               --changelog <text>      The changelog (default: this version's entry in CHANGELOG.md)
               --changelog-file <path> Read the changelog from this Markdown file
@@ -98,21 +96,18 @@ public final class Main {
      * @param stores        the stores named, or empty for all
      * @param modules       the modules named, or empty for all
      * @param dryRun        show, do not upload
-     * @param build         run jpm build first
-     * @param bundle        upload the bundle jar; null for the module's "package"
      * @param file          the file to upload instead of the built jar, or null
      * @param changelog     the changelog given, or null
      * @param changelogFile the changelog's file given, or null
      * @param syncOnly      only sync project pages
      */
-    record Options(List<String> stores, List<String> modules, boolean dryRun, boolean build, Boolean bundle, Path file,
-                   String changelog, Path changelogFile, boolean syncOnly) {
+    record Options(List<String> stores, List<String> modules, boolean dryRun, Path file, String changelog,
+                   Path changelogFile, boolean syncOnly) {
     }
 
     static Options parse(List<String> args) {
         List<String> stores = new ArrayList<>(), modules = new ArrayList<>();
-        boolean dry = false, build = true, syncOnly = false;
-        Boolean bundle = null;
+        boolean dry = false, syncOnly = false;
         Path file = null, changelogFile = null;
         String changelog = null;
         for (int i = 0; i < args.size(); i++) {
@@ -121,10 +116,7 @@ public final class Main {
             String option = value != null ? a.substring(0, a.indexOf('=')) : a;
             switch (option) {
                 case "--dry-run", "-n" -> dry = true;
-                case "--no-build" -> build = false;
                 case "--sync-only" -> syncOnly = true;
-                case "--bundle" -> bundle = true;
-                case "--no-bundle" -> bundle = false;
                 case "--module", "-m", "--file", "--changelog", "--changelog-file" -> {
                     if (value == null) {
                         if (i + 1 >= args.size()) throw new McPublishException(option + " needs a value");
@@ -146,7 +138,7 @@ public final class Main {
         }
         if (changelog != null && changelogFile != null)
             throw new McPublishException("Give --changelog or --changelog-file, not both");
-        return new Options(stores, modules, dry, build, bundle, file, changelog, changelogFile, syncOnly);
+        return new Options(stores, modules, dry, file, changelog, changelogFile, syncOnly);
     }
 
     /**
@@ -184,14 +176,8 @@ public final class Main {
         String jpm = or(env.apply("JPM_EXE"), "jpm");
         dev.jpm.api.model.Project project = load(jpm, dir);
         List<Target> targets = targets(project, o);
+        if (targets.isEmpty()) return 0;
         checkStoreNames(targets, o);
-
-        if (o.build() && !o.syncOnly() && !o.dryRun()) {
-            boolean bundle = project.modules().stream().anyMatch(m -> bundle(m, o));
-            List<String> cmd = bundle ? List.of(jpm, "build", "--bundle") : List.of(jpm, "build");
-            step("Building", "with jpm " + String.join(" ", cmd.subList(1, cmd.size())));
-            build(dir, cmd);
-        }
 
         Http http = new Http();
         Store.Context context = new Store.Context(http, env, new GameVersions(http, or(env.apply("MC_PUBLISH_MINECRAFT_VERSIONS"), GameVersions.MANIFEST)));
@@ -313,7 +299,9 @@ public final class Main {
     }
 
     /**
-     * The modules with an mc-publish.jsonc: those named with --module, else all of them.
+     * The modules with an mc-publish.jsonc: those named with --module, else all of them. A module named with --module
+     * that has none is left out without a word, since {@code jpm publish --module <name>} runs every extension on the
+     * alias for every module; when only such modules are named, the list is empty and there is nothing to do.
      */
     static List<Target> targets(dev.jpm.api.model.Project project, Options o) {
         List<Target> out = new ArrayList<>();
@@ -323,8 +311,6 @@ public final class Main {
             if (!o.modules().isEmpty() && !o.modules().contains(m.name())) continue;
             Config c = Config.read(m.dir());
             if (c != null) out.add(new Target(m, c));
-            else if (o.modules().contains(m.name()))
-                throw new McPublishException(m.name() + " has no " + Config.FILE + " in " + m.dir());
         }
         for (String n : o.modules()) {
             if (project.modules().stream().noneMatch(m -> m.name().equals(n)))
@@ -333,7 +319,7 @@ public final class Main {
         if (!rootIsModule && Files.isRegularFile(project.dir().resolve(Config.FILE)))
             throw new McPublishException(project.dir().resolve(Config.FILE) + " is in the workspace root, which is no module; "
                     + "move it next to the project.jsonc of the module whose jar it publishes");
-        if (out.isEmpty())
+        if (out.isEmpty() && o.modules().isEmpty())
             throw new McPublishException("Nothing to publish: no module has an " + Config.FILE + ". Add one next to project.jsonc:\n"
                     + "  { \"modrinth\": { \"project\": \"my-plugin\", \"loaders\": [\"paper\"], \"gameVersions\": [\"1.21.4\"] } }");
         if (o.file() != null && out.size() > 1)
@@ -341,26 +327,25 @@ public final class Main {
         return out;
     }
 
-    static boolean bundle(dev.jpm.api.model.Module m, Options o) {
-        return o.bundle() != null ? o.bundle() : "bundle".equals(m.packaging());
+    static boolean bundle(dev.jpm.api.model.Module m) {
+        return "bundle".equals(m.packaging());
     }
 
     /**
-     * The jar of jpm build: dist/&lt;name&gt;-&lt;version&gt;.jar, or its -bundle.jar.
+     * The jar of jpm build: dist/&lt;name&gt;-&lt;version&gt;.jar, or its -bundle.jar for {@code "package": "bundle"}.
      */
-    static Path jar(dev.jpm.api.model.Module m, Options o) {
-        if (o.file() != null) return o.file().toAbsolutePath();
+    static Path jar(dev.jpm.api.model.Module m) {
         Path jar = m.jar();
-        if (!bundle(m, o)) return jar;
+        if (!bundle(m)) return jar;
         String name = jar.getFileName().toString();
         return jar.resolveSibling(name.substring(0, name.length() - ".jar".length()) + "-bundle.jar");
     }
 
     static Release release(dev.jpm.api.model.Project project, Target t, Options o) {
         dev.jpm.api.model.Module m = t.module();
-        Path file = jar(m, o);
+        Path file = o.file() != null ? o.file().toAbsolutePath() : jar(m);
         if (!Files.isRegularFile(file) && !o.dryRun() && !o.syncOnly())
-            throw new McPublishException(file + " does not exist" + (o.file() == null ? "; run `jpm build" + (bundle(m, o) ? " --bundle" : "") + "` (or drop --no-build)" : ""));
+            throw new McPublishException(file + " does not exist" + (o.file() == null ? "; run `jpm build" + (bundle(m) ? " --bundle" : "") + "`" : ""));
         String changelog = o.changelog();
         if (changelog == null && o.changelogFile() != null) {
             try {
@@ -375,10 +360,9 @@ public final class Main {
         for (dev.jpm.api.model.Dependency d : m.dependencies())
             dependencies.put(d.key(), d.resolved() != null ? d.resolved() : d.spec());
         Detected detected = Detected.from(dependencies, m.folders() == null ? List.of() : m.folders().resources());
-        Options built = new Options(List.of(), List.of(), false, true, o.bundle(), null, null, null, false);
         Function<String, Path> jars = name -> {
             for (dev.jpm.api.model.Module other : project.modules())
-                if (other.name().equals(name)) return jar(other, built);
+                if (other.name().equals(name)) return jar(other);
             throw new McPublishException("No module named \"" + name + "\" (\"module\" in " + Config.FILE + ")");
         };
         return new Release(m.name(), m.version(), changelog.strip(), file, m.dir(), detected, jars);
@@ -389,23 +373,6 @@ public final class Main {
             return client.load(dir, LoadOptions.defaults());
         } catch (JpmError e) {
             throw new McPublishException(e.getMessage());
-        }
-    }
-
-    private static void build(Path dir, List<String> cmd) {
-        try {
-            Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
-            String output;
-            try (InputStream in = p.getInputStream()) {
-                output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            }
-            if (p.waitFor() != 0)
-                throw new McPublishException("jpm " + String.join(" ", cmd.subList(1, cmd.size())) + " failed:\n" + output.strip());
-        } catch (IOException e) {
-            throw new McPublishException("Cannot run " + cmd.getFirst() + ": " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new McPublishException("Interrupted");
         }
     }
 
