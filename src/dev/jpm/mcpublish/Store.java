@@ -51,6 +51,14 @@ public abstract class Store {
     protected Store(Config.StoreConfig config, Context context) {
         this.config = config;
         this.context = context;
+        config.bool("enabled", true);
+        config.bool("optional", false);
+        config.template("name", null);
+        config.string("changelog", null);
+        config.string("token", null);
+        String api = config.string("api", null);
+        if (api != null && !api.startsWith("https://") && !api.startsWith("http://"))
+            config.fail(config.error("api", "\"api\" must be an http:// or https:// URL, not \"" + api + "\""));
     }
 
     /**
@@ -58,18 +66,61 @@ public abstract class Store {
      *
      * @param config  its object in mc-publish.jsonc
      * @param context what it gets to work with
-     * @return the store
+     * @return the store, or null when its type is unknown and the problem was reported without throwing
      */
     public static Store of(Config.StoreConfig config, Context context) {
+        config.string("type", null);
         return switch (config.type()) {
             case "modrinth" -> new Modrinth(config, context);
             case "hangar" -> new Hangar(config, context);
             case "voxelshop", "voxel.shop", "polymart" -> new VoxelShop(config, context);
             case "curseforge", "bukkitdev" -> new CurseForge(config, context);
             case "github" -> new GitHub(config, context);
-            default -> throw config.error("unknown store type \"" + config.type() + "\"; set \"type\" to one of "
-                    + String.join(", ", TYPES.stream().sorted().toList()));
+            default -> {
+                config.fail(config.error("type", "unknown store type \"" + config.type() + "\"; set \"type\" to one of "
+                        + String.join(", ", TYPES.stream().sorted().toList())));
+                yield null;
+            }
         };
+    }
+
+    /**
+     * Checks what depends on the module, without uploading anything or needing a token: what it needs that the
+     * module does not have (such as loaders that none of its APIs names), and the files of the pages it syncs. Publishing
+     * runs it before anything is sent, and {@code jpm check} runs it too.
+     *
+     * @param release the release, which needs no jar
+     */
+    public void check(Release release) {
+    }
+
+    /**
+     * Runs checks one after another, each whatever the ones before it found: a check that throws is reported.
+     *
+     * @param checks the checks
+     */
+    protected void each(Runnable... checks) {
+        for (Runnable c : checks) {
+            try {
+                c.run();
+            } catch (McPublishException e) {
+                config.fail(e);
+            }
+        }
+    }
+
+    /**
+     * Reports a page's Markdown file that does not exist.
+     *
+     * @param release the release, for the module's folder
+     * @param key     the key the path is in
+     * @param path    the path, relative to the module's folder
+     */
+    protected void checkPage(Release release, String key, String path) {
+        if (path == null) return;
+        Path file = release.path(path);
+        if (!Files.isRegularFile(file))
+            config.fail(config.error(key, "\"" + key + "\": " + path + " does not exist (in " + release.dir() + ")"));
     }
 
     /**
@@ -180,7 +231,7 @@ public abstract class Store {
         List<Path> out = new ArrayList<>();
         for (String p : config.strings(key)) {
             Path file = release.path(p);
-            if (!Files.isRegularFile(file)) throw config.error("\"" + key + "\": " + file + " does not exist");
+            if (!Files.isRegularFile(file)) throw config.error(key, "\"" + key + "\": " + file + " does not exist");
             out.add(file);
         }
         return out;

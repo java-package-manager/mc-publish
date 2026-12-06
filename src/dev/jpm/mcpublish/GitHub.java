@@ -20,18 +20,24 @@ final class GitHub extends Store {
      */
     static final Set<String> KEYS = Set.of("repository", "tag", "draft", "prerelease", "additionalFiles");
 
+    private static final String REPOSITORY = "[\\w.-]+/[\\w.-]+";
+
     GitHub(Config.StoreConfig config, Context context) {
         super(config, context);
         config.allow(KEYS);
+        String repo = config.string("repository", null);
+        if (repo != null && !repo.matches(REPOSITORY))
+            config.fail(config.error("repository", "\"repository\" must be owner/name, such as \"repository\": \"me/my-plugin\", not \"" + repo + "\""));
+        config.template("tag", null);
         config.bool("draft", false);
         config.bool("prerelease", false);
-        config.strings("additionalFiles");
+        config.templates("additionalFiles");
     }
 
     private String repository() {
         String repo = config.string("repository", env("GITHUB_REPOSITORY"));
-        if (repo == null || !repo.matches("[\\w.-]+/[\\w.-]+"))
-            throw config.error("\"repository\" is required outside GitHub Actions, such as \"repository\": \"me/my-plugin\"");
+        if (repo == null || !repo.matches(REPOSITORY))
+            throw config.error("repository", "\"repository\" is required outside GitHub Actions, such as \"repository\": \"me/my-plugin\"");
         return repo;
     }
 

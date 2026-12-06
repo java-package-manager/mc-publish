@@ -33,9 +33,10 @@ final class Hangar extends Store {
 
     /**
      * A platform, with where its jar comes from: one of file, module and url, or none for the module's own jar.
+     * {@code config} is its object, or null when it is given as its versions alone.
      */
     private record Platform(String name, List<String> versions, String file, String module, String url,
-                            List<Map<String, Object>> dependencies) {
+                            List<Map<String, Object>> dependencies, Config.StoreConfig config) {
     }
 
     private final String project;
@@ -46,51 +47,80 @@ final class Hangar extends Store {
         super(config, context);
         config.allow(KEYS);
         project = config.required("project", "\"MyPlugin\" (the project's slug)");
+        config.string("channel", null);
         Map<String, Object> given = config.object("platforms");
         if (given != null) {
             if (config.settings().containsKey("platform") || config.settings().containsKey("gameVersions"))
-                throw config.error("give \"platforms\", or \"platform\" with \"gameVersions\", not both");
-            if (given.isEmpty()) throw config.error("\"platforms\" is empty");
-            for (Map.Entry<String, Object> e : given.entrySet()) platforms.add(platform(e.getKey(), e.getValue()));
+                config.fail(config.error("platforms", "give \"platforms\", or \"platform\" with \"gameVersions\", not both"));
+            if (given.isEmpty()) config.fail(config.error("platforms", "\"platforms\" is empty"));
+            for (Map.Entry<String, Object> e : given.entrySet()) {
+                Platform p = platform(e.getKey(), e.getValue());
+                if (p != null) platforms.add(p);
+            }
         } else if (config.settings().containsKey("platform") || config.settings().containsKey("gameVersions")) {
-            platforms.add(new Platform(platformName(config.string("platform", "paper")), config.strings("gameVersions"),
-                    null, null, null, List.of()));
+            String name = platformName(config, "platform", config.string("platform", "paper"));
+            List<String> versions = config.gameVersions("gameVersions");
+            if (name != null) platforms.add(new Platform(name, versions, null, null, null, List.of(), null));
         }
-        dependencies(config.objects("dependencies"));
-        config.string("page", null);
+        dependencies(config, config.objects("dependencies"));
+        config.template("page", null);
         Map<String, Object> pages = config.object("pages");
         if (pages != null) {
             for (Map.Entry<String, Object> e : pages.entrySet()) {
-                if (!(e.getValue() instanceof String))
-                    throw config.error("each of \"pages\" is a page's path with its Markdown file, such as \"Commands\": \"docs/commands.md\"");
+                if (e.getValue() instanceof String path) config.placeholders("pages", path);
+                else
+                    config.fail(config.error("pages", "each of \"pages\" is a page's path with its Markdown file, such as \"Commands\": \"docs/commands.md\""));
             }
         }
     }
 
     private Platform platform(String name, Object value) {
-        String p = platformName(name);
+        Config.StoreConfig platforms = config.nested(config.name(), Config.StoreConfig.cast(config.settings().get("platforms") instanceof Map<?, ?> m ? m : Map.of()), "platforms");
+        String p = platformName(platforms, name, name);
         if (!(value instanceof Map<?, ?> map)) {
-            Config.StoreConfig one = new Config.StoreConfig(config.file(), config.name(), Map.of(name, value == null ? List.of() : value));
-            return new Platform(p, one.strings(name), null, null, null, List.of());
+            List<String> versions = platforms.gameVersions(name);
+            return p == null ? null : new Platform(p, versions, null, null, null, List.of(), null);
         }
-        Config.StoreConfig o = new Config.StoreConfig(config.file(), config.name() + "\", platform \"" + name, Config.StoreConfig.cast(map));
+        Config.StoreConfig o = config.nested(config.name() + "\", platform \"" + name, Config.StoreConfig.cast(map), "platforms", name);
         for (String key : o.settings().keySet()) {
             if (!PLATFORM_KEYS.contains(key))
-                throw o.error("unknown key \"" + key + "\"; a platform takes " + String.join(", ", PLATFORM_KEYS.stream().sorted().toList()));
+                o.fail(o.error(key, "unknown key \"" + key + "\"; a platform takes " + String.join(", ", PLATFORM_KEYS.stream().sorted().toList())));
         }
-        String file = o.string("file", null), module = o.string("module", null), url = o.string("url", null);
+        String file = o.template("file", null), module = o.string("module", null), url = o.template("url", null);
         int sources = (file == null ? 0 : 1) + (module == null ? 0 : 1) + (url == null ? 0 : 1);
-        if (sources > 1) throw o.error("give one of \"file\", \"module\" and \"url\"");
+        if (sources > 1) o.fail(o.error("give one of \"file\", \"module\" and \"url\""));
         List<Map<String, Object>> deps = o.objects("dependencies");
-        dependencies(deps);
-        return new Platform(p, o.strings("versions"), file, module, url, deps);
+        dependencies(o, deps);
+        List<String> versions = o.gameVersions("versions");
+        return p == null ? null : new Platform(p, versions, file, module, url, deps, o);
     }
 
-    private String platformName(String name) {
+    private static String platformName(Config.StoreConfig in, String key, String name) {
         String p = name.toLowerCase(Locale.ROOT);
-        if (!PLATFORMS.contains(p))
-            throw config.error("unknown Hangar platform \"" + name + "\"; it is one of " + String.join(", ", PLATFORMS));
+        if (!PLATFORMS.contains(p)) {
+            in.fail(in.error(key, "unknown Hangar platform \"" + name + "\"; it is one of " + String.join(", ", PLATFORMS)));
+            return null;
+        }
         return p.toUpperCase(Locale.ROOT);
+    }
+
+    @Override
+    public void check(Release release) {
+        each(() -> platforms(release), () -> {
+            for (Platform p : platforms) {
+                if (p.module() == null) continue;
+                try {
+                    release.jars().apply(p.module());
+                } catch (McPublishException e) {
+                    p.config().fail(p.config().error("module", "no module named \"" + p.module() + "\" in the project"));
+                }
+            }
+        }, () -> {
+            checkPage(release, "page", config.string("page", null));
+            Map<String, Object> pages = config.object("pages");
+            if (pages != null)
+                for (Object path : pages.values()) if (path instanceof String s) checkPage(release, "pages", s);
+        });
     }
 
     @Override
@@ -103,11 +133,13 @@ final class Hangar extends Store {
         return "Hangar project " + project;
     }
 
-    private List<Map<String, Object>> dependencies(List<Map<String, Object>> given) {
+    private static List<Map<String, Object>> dependencies(Config.StoreConfig in, List<Map<String, Object>> given) {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> d : given) {
-            if (!(d.get("name") instanceof String name))
-                throw config.error("each of \"dependencies\" needs a \"name\" (the Hangar project, or any name with \"externalUrl\")");
+            if (!(d.get("name") instanceof String name)) {
+                in.fail(in.error("dependencies", "each of \"dependencies\" needs a \"name\" (the Hangar project, or any name with \"externalUrl\")"));
+                continue;
+            }
             Map<String, Object> dep = new LinkedHashMap<>();
             dep.put("name", name);
             dep.put("required", !Boolean.FALSE.equals(d.get("required")));
@@ -126,20 +158,20 @@ final class Hangar extends Store {
         if (platforms.isEmpty()) {
             for (Map.Entry<String, String> e : found.entrySet())
                 out.add(new Platform(e.getKey().toUpperCase(Locale.ROOT), e.getValue() == null ? List.of() : List.of(e.getValue()),
-                        null, null, null, List.of()));
+                        null, null, null, List.of(), null));
             if (out.isEmpty())
-                throw config.error("\"platforms\" is required, such as \"platforms\": { \"paper\": [\"1.21-1.21.4\"] }; no platform"
+                throw config.error("platforms", "\"platforms\" is required, such as \"platforms\": { \"paper\": [\"1.21-1.21.4\"] }; no platform"
                         + " API (paper-api, velocity-api, …) or descriptor (plugin.yml, …) was found in the module");
         } else {
             for (Platform p : platforms) {
                 String version = found.get(p.name().toLowerCase(Locale.ROOT));
                 out.add(p.versions().isEmpty() && version != null
-                        ? new Platform(p.name(), List.of(version), p.file(), p.module(), p.url(), p.dependencies()) : p);
+                        ? new Platform(p.name(), List.of(version), p.file(), p.module(), p.url(), p.dependencies(), p.config()) : p);
             }
         }
         for (Platform p : out) {
             if (p.versions().isEmpty())
-                throw config.error("the versions of " + p.name().toLowerCase(Locale.ROOT) + " are required, such as "
+                throw config.error("platforms", "the versions of " + p.name().toLowerCase(Locale.ROOT) + " are required, such as "
                         + "\"platforms\": { \"" + p.name().toLowerCase(Locale.ROOT) + "\": [\"1.21-1.21.4\"] }; none were found in the module");
         }
         return out;
@@ -225,14 +257,14 @@ final class Hangar extends Store {
      * The version upload; the files that go with it are added to {@code files}, in the order of its "files".
      */
     private Map<String, Object> upload(Release release, String jwt, List<Path> files) {
-        List<Map<String, Object>> shared = dependencies(config.objects("dependencies"));
+        List<Map<String, Object>> shared = dependencies(config, config.objects("dependencies"));
         Map<String, Object> pluginDependencies = new LinkedHashMap<>();
         Map<String, Object> platformDependencies = new LinkedHashMap<>();
         Map<Path, List<String>> byFile = new LinkedHashMap<>();
         List<Map<String, Object>> fileData = new ArrayList<>();
         for (Platform p : platforms(release)) {
             List<Map<String, Object>> deps = new ArrayList<>(shared);
-            deps.addAll(dependencies(p.dependencies()));
+            deps.addAll(dependencies(config, p.dependencies()));
             pluginDependencies.put(p.name(), deps);
             List<String> versions = new ArrayList<>();
             for (String v : p.versions()) {

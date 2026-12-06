@@ -1,6 +1,7 @@
 package dev.jpm.mcpublish;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
 
@@ -19,6 +20,11 @@ import java.util.function.Function;
  */
 public record Release(String module, String version, String changelog, Path file, Path dir, Detected detected,
                       Function<String, Path> jars, String tag) {
+    /**
+     * The placeholders {@link #expand(String)} fills in: {@code {version}} and {@code {module}}.
+     */
+    public static final List<String> PLACEHOLDERS = List.of("version", "module");
+
     /**
      * The kind of release its version suggests: {@code alpha} for snapshots and alphas, {@code beta} for betas,
      * release candidates and pre-releases, else {@code release}.

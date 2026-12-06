@@ -33,19 +33,25 @@ final class Modrinth extends Store {
         config.allow(KEYS);
         project = config.required("project", "\"my-plugin\" (the project's slug or ID)");
         config.strings("loaders");
-        config.strings("gameVersions");
-        config.strings("additionalFiles");
-        config.string("body", null);
+        config.gameVersions("gameVersions");
+        config.templates("additionalFiles");
+        config.template("body", null);
+        config.bool("featured", true);
         config.oneOf("versionType", "release", "release", "beta", "alpha");
         config.oneOf("status", "listed", "listed", "archived", "draft", "unlisted", "scheduled", "unknown");
         for (Map<String, Object> d : config.objects("dependencies")) {
             if (d.get("project") == null && d.get("version") == null)
-                throw config.error("each of \"dependencies\" needs a \"project\" (slug or ID) or a \"version\" (ID), or both"
-                        + " (\"version\" is then the version number)");
+                config.fail(config.error("dependencies", "each of \"dependencies\" needs a \"project\" (slug or ID) or a \"version\" (ID), or both"
+                        + " (\"version\" is then the version number)"));
             Object type = d.getOrDefault("type", "required");
             if (!DEPENDENCY_TYPES.contains(type))
-                throw config.error("a dependency's \"type\" must be required, optional, incompatible or embedded, not \"" + type + "\"");
+                config.fail(config.error("dependencies", "a dependency's \"type\" must be required, optional, incompatible or embedded, not \"" + type + "\""));
         }
+    }
+
+    @Override
+    public void check(Release release) {
+        each(() -> loaders(release), () -> gameVersions(release), () -> checkPage(release, "body", config.string("body", null)));
     }
 
     @Override
@@ -66,7 +72,7 @@ final class Modrinth extends Store {
         List<String> loaders = config.strings("loaders");
         if (loaders.isEmpty()) loaders = List.copyOf(release.detected().loaders());
         if (loaders.isEmpty())
-            throw config.error("\"loaders\" is required, such as \"loaders\": [\"paper\", \"folia\"]; none were found in the"
+            throw config.error("loaders", "\"loaders\" is required, such as \"loaders\": [\"paper\", \"folia\"]; none were found in the"
                     + " module's dependencies (paper-api, velocity-api, …) or resources (plugin.yml, …)");
         return loaders;
     }
@@ -75,7 +81,7 @@ final class Modrinth extends Store {
         List<String> versions = config.strings("gameVersions");
         if (!versions.isEmpty()) return versions;
         if (release.detected().minecraft() != null) return List.of(release.detected().minecraft());
-        throw config.error("\"gameVersions\" is required, such as \"gameVersions\": [\"1.21.4\"] or [\"1.20.6..latest\"];"
+        throw config.error("gameVersions", "\"gameVersions\" is required, such as \"gameVersions\": [\"1.21.4\"] or [\"1.20.6..latest\"];"
                 + " no Minecraft API (paper-api, spigot-api, …) was found in the module's dependencies");
     }
 

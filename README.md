@@ -52,6 +52,7 @@ store                    A store's name in mc-publish.jsonc. Without one: every 
 --changelog <text>       The changelog (default: this version's entry in CHANGELOG.md)
 --changelog-file <path>  Read the changelog from this Markdown file
 --sync-only              Only sync the project pages (Modrinth's "body", Hangar's "page" and "pages")
+--check-config           Only check mc-publish.jsonc, offline and without tokens (jpm check runs it)
 ```
 
 What is uploaded:
@@ -88,7 +89,8 @@ The Minecraft version found is the one the API is built for; a plugin that runs 
 `mc-publish.jsonc` next to `project.jsonc` has one object for each store, by name. A store's type is its name, so
 `"modrinth": { ... }` publishes to Modrinth; any other name needs a `"type"`, which allows two projects on one
 store. For completion and checks in IntelliJ (with or without the [jpm plugin](https://github.com/java-package-manager/jpm-intellij)),
-VS Code and other editors, add the schema:
+VS Code and other editors, add the schema. With jpm 0.26.0 or newer, the jpm plugin finds it without the line, since
+mc-publish declares it as the schema of `mc-publish.jsonc`:
 
 ```jsonc
 {
@@ -109,6 +111,15 @@ Every store also takes:
 | `"changelog"` | A changelog for this store only |
 | `"token"` | The environment variable with the token, if not the usual one (see [Tokens](#tokens)) |
 | `"api"` | The store's API URL, for a staging server or a mirror |
+
+`jpm check` checks every `mc-publish.jsonc` of the project (the check `mc-publish:config`, when mc-publish is among the
+project's `"extensions"`; jpm runs checks of a project's extensions only): it reads them with the code that publishes, so it
+finds what publishing would refuse, but without a build, a token or the network, and it reports every problem with its
+file and line, not only the first. That is unknown keys and stores, values of the wrong type, missing project IDs,
+ranges of Minecraft versions that go backwards or name no release, placeholders other than `{version}` and `{module}`,
+the Markdown files of pages that do not exist, a Hangar platform's `"module"` that is no module of the project, and
+loaders, versions or platforms that are neither given nor found in the module. Whether a version exists on a store,
+or a token works, only publishing can tell. A project without an `mc-publish.jsonc` passes.
 
 Minecraft versions in `"gameVersions"` can be exact (`"1.21.4"`), `"latest"` (the latest release), ranges
 (`"1.20.6..1.21.4"`, both ends included) or wildcards (`"1.21.x"`); Modrinth and CurseForge get the exact
