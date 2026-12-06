@@ -27,8 +27,15 @@ final class CurseForge extends Store {
         super(config, context);
         config.allow(KEYS);
         project = config.required("project", "\"123456\" (the project's ID)");
-        if (!project.matches("\\d+"))
-            throw config.error("\"project\" must be the project's numeric ID, not \"" + project + "\"");
+        if (project != null && !project.matches("\\d+"))
+            config.fail(config.error("project", "\"project\" must be the project's numeric ID, not \"" + project + "\""));
+        config.gameVersions("gameVersions");
+        config.strings("loaders");
+        config.strings("environments");
+        Object java = config.settings().get("java");
+        if (java != null && !(java instanceof String) && !(java instanceof BigDecimal))
+            config.fail(config.error("java", "\"java\" must be a Java version, such as \"java\": 21"));
+        config.bool("manual", false);
         config.oneOf("releaseType", "release", "release", "beta", "alpha");
         relations();
     }
@@ -52,10 +59,14 @@ final class CurseForge extends Store {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> r : config.objects("relations")) {
             Object type = r.getOrDefault("type", "requiredDependency");
-            if (!(r.get("slug") instanceof String slug))
-                throw config.error("each of \"relations\" needs the \"slug\" of a CurseForge project");
-            if (!types.contains(type))
-                throw config.error("a relation's \"type\" must be one of " + String.join(", ", types) + ", not \"" + type + "\"");
+            if (!(r.get("slug") instanceof String slug)) {
+                config.fail(config.error("relations", "each of \"relations\" needs the \"slug\" of a CurseForge project"));
+                continue;
+            }
+            if (!types.contains(type)) {
+                config.fail(config.error("relations", "a relation's \"type\" must be one of " + String.join(", ", types) + ", not \"" + type + "\""));
+                continue;
+            }
             out.add(new LinkedHashMap<>(Map.of("slug", slug, "type", type)));
         }
         return out;
@@ -106,7 +117,7 @@ final class CurseForge extends Store {
         String api = api(defaultApi());
         List<Object> ids = new ArrayList<>(resolve(api, token, release));
         if (ids.isEmpty())
-            throw config.error("no game versions: set \"gameVersions\" (and \"loaders\", \"environments\" or \"java\")");
+            throw config.error("gameVersions", "no game versions: set \"gameVersions\" (and \"loaders\", \"environments\" or \"java\")");
         Http.Multipart form = new Http.Multipart().json("metadata", metadata(release, ids)).file("file", release.file());
         Map<String, Object> file = context.http().send(Http.request(api + "/api/projects/" + project + "/upload-file")
                         .header("X-Api-Token", token).header("Content-Type", form.contentType()).POST(form.body()).build())

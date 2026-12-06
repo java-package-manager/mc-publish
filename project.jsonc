@@ -13,6 +13,7 @@
   // that it declares every option and argument of the help
   "extension": {
     "id": "java-package-manager/mc-publish",
+    "settings": { "file": "mc-publish.jsonc", "schema": "mc-publish.schema.json" },
     "description": "Publish Minecraft plugins to Modrinth, Hangar, voxel.shop, CurseForge and GitHub releases",
     "commands": {
       "mc-publish": {
@@ -58,8 +59,19 @@
           "--sync-only": {
             "repeatable": false,
             "description": "Only sync the project pages (Modrinth's \"body\", Hangar's \"page\" and \"pages\"); upload nothing"
+          },
+          "--check-config": {
+            "repeatable": false,
+            "description": "Only check every mc-publish.jsonc, offline and without tokens; jpm check runs it as mc-publish:config"
           }
         }
+      }
+    },
+    // `jpm check` runs it as mc-publish:config, with JPM_CHECK_PROBLEMS naming the file for its problems
+    "checks": {
+      "config": {
+        "description": "every mc-publish.jsonc is valid",
+        "run": ["java:dev.jpm.mcpublish.Main", "--check-config"]
       }
     }
   },

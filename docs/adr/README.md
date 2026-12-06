@@ -9,3 +9,4 @@ comments (see [0001](0001-decisions-live-in-adrs.md)).
 | [0002](0002-one-object-per-store.md) | One object for each store, named by its key |
 | [0003](0003-stores-fail-alone.md) | A failing store does not stop the others |
 | [0004](0004-jpm-builds-first.md) | jpm builds before mc-publish runs; mc-publish does not build |
+| [0005](0005-one-validation-for-check-and-publish.md) | `jpm check` and publishing read mc-publish.jsonc with the same code |

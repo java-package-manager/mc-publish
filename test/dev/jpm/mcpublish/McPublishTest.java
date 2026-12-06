@@ -413,6 +413,8 @@ class McPublishTest {
         assertEquals(List.of("java:" + Main.class.getName()), command.get("run"));
         assertEquals(List.of("build --bundle"), command.get("requires"));
         assertEquals(List.of("publish"), command.get("aliases"));
+        Map<String, Object> check = (Map<String, Object>) ((Map<String, Object>) extension.get("checks")).get("config");
+        assertEquals(List.of("java:" + Main.class.getName(), "--check-config"), check.get("run"));
 
         Map<String, Object> options = (Map<String, Object>) command.get("options");
         Map<String, String> help = new TreeMap<>();
@@ -690,6 +692,140 @@ class McPublishTest {
         assertNull(velocity.minecraft());
         Detected bare = Detected.from(Map.of(), List.of(res));
         assertEquals(List.of("bukkit", "folia", "velocity"), List.copyOf(bare.loaders()));
+    }
+
+    dev.jpm.api.model.Project project(dev.jpm.api.model.Module... modules) {
+        return new dev.jpm.api.model.Project(dir, "w", "1.0.0", true, List.of(), Map.of(), List.of(), List.of(modules), false);
+    }
+
+    @Test
+    void theCheckFindsNothingInAValidConfigurationOrWithoutOne() throws IOException {
+        dev.jpm.api.model.Module plugin = module("plugin", "bundle"), library = module("library", null);
+        assertEquals(List.of(), Main.check(project(plugin, library), Main.parse(List.of("--check-config"))));
+        Path report = dir.resolve("problems.json");
+        assertEquals(0, Main.report(project(plugin, library), List.of(), report.toString()));
+        assertEquals(List.of(), Jsonc.parse(Files.readString(report)));
+
+        Files.writeString(plugin.dir().resolve("README.md"), "# Plugin");
+        Files.writeString(plugin.dir().resolve(Config.FILE), """
+                {
+                  "$schema": "https://example.com/mc-publish.schema.json",
+                  "modrinth": { "project": "p", "loaders": ["paper"], "gameVersions": ["1.20.6..latest", "1.21.x"], "body": "README.md",
+                                "name": "{module} {version}", "additionalFiles": ["dist/{module}-{version}-sources.jar"] },
+                  "hangar": { "project": "P", "page": "README.md", "platforms": { "paper": ["1.21-1.21.4"],
+                              "velocity": { "versions": ["3.4"], "module": "library" } } },
+                  "voxelshop": { "resource": "1", "enabled": false },
+                  "curseforge": { "project": "123", "gameVersions": ["1.21.4"], "java": 21 },
+                  "bukkit": { "type": "bukkitdev", "project": "456", "gameVersions": ["1.21.4"] },
+                  "github": { "tag": "v{version}" }
+                }""");
+        assertEquals(List.of(), Main.check(project(plugin, library), Main.parse(List.of("--check-config"))));
+        assertTrue(calls.isEmpty(), "the check is offline");
+    }
+
+    @Test
+    void theCheckReportsEveryProblemWithItsFileAndLine() throws IOException {
+        dev.jpm.api.model.Module plugin = module("plugin", null), other = module("other", null);
+        Files.writeString(plugin.dir().resolve(Config.FILE), """
+                {
+                  "modrinth": {
+                    "project": "p",
+                    "loader": ["paper"],
+                    "gameVersions": ["1.21.4..1.20.6"],
+                    "featured": "yes",
+                    "body": "MISSING.md"
+                  },
+                  "hangar": {
+                    "project": "P",
+                    "platforms": {
+                      "paper": { "versions": ["1.21"], "module": "nope" }
+                    }
+                  },
+                  "github": { "name": "{tag} {version}", "repository": "not a repo" },
+                  "pypi": { },
+                  "curseforge": 5
+                }""");
+        Files.writeString(other.dir().resolve(Config.FILE), "{\n  \"modrinth\": { \"project\": \"p\" },\n  oops\n}");
+        List<McPublishException> problems = Main.check(project(plugin, other), Main.parse(List.of("--check-config")));
+        List<String> found = problems.stream().map(p -> dir.relativize(p.file()).toString().replace('\\', '/') + ":" + p.line()).toList();
+        assertEquals(List.of("plugin/mc-publish.jsonc:17", "other/mc-publish.jsonc:3", "plugin/mc-publish.jsonc:4",
+                "plugin/mc-publish.jsonc:5", "plugin/mc-publish.jsonc:6", "plugin/mc-publish.jsonc:2", "plugin/mc-publish.jsonc:7", "plugin/mc-publish.jsonc:12",
+                "plugin/mc-publish.jsonc:15", "plugin/mc-publish.jsonc:15", "plugin/mc-publish.jsonc:16"), found, problems.toString());
+        List<String> reasons = problems.stream().map(McPublishException::reason).toList();
+        assertTrue(reasons.get(0).startsWith("\"curseforge\" must be an object"), reasons.get(0));
+        assertTrue(reasons.get(1).contains("at line 3"), reasons.get(1));
+        assertTrue(reasons.get(2).startsWith("\"modrinth\": unknown key \"loader\""), reasons.get(2));
+        assertTrue(reasons.get(3).contains("goes backwards"), reasons.get(3));
+        assertTrue(reasons.get(4).contains("\"featured\" must be true or false"), reasons.get(4));
+        assertTrue(reasons.get(5).contains("\"loaders\" is required"), reasons.get(5));
+        assertTrue(reasons.get(6).contains("\"body\": MISSING.md does not exist"), reasons.get(6));
+        assertTrue(reasons.get(7).contains("no module named \"nope\""), reasons.get(7));
+        assertTrue(reasons.get(8).contains("{tag}"), reasons.get(8));
+        assertTrue(reasons.get(9).contains("\"repository\" must be owner/name"), reasons.get(9));
+        assertTrue(reasons.get(10).contains("unknown store type \"pypi\""), reasons.get(10));
+
+        Files.writeString(plugin.dir().resolve(Config.FILE), """
+                {
+                  "modrinth": { "project": "p", "gameVersions": ["1.21.4"],
+                                "loaders": 5 }
+                }""");
+        List<McPublishException> once = Main.check(project(plugin), Main.parse(List.of("--check-config")));
+        assertEquals(1, once.size(), "a value of the wrong type is not also missing: " + once);
+        assertTrue(once.getFirst().reason().contains("\"loaders\" must be an array of strings"), once.getFirst().reason());
+    }
+
+    @Test
+    void theCheckAndThePublishFindTheSameFirstProblem() throws IOException {
+        Config c = config("""
+                {
+                  "modrinth": { "project": "p", "loaders": ["paper"], "gameVersions": ["1.21.4"], "versionType": "stable" },
+                  "hangar": { "project": "P", "platforms": { "paper": { "versions": ["1.21"], "module": "nope" } } },
+                  "curseforge": { "project": "my-slug", "gameVersions": ["1.21..1.20"] }
+                }""");
+        Release release = new Release("plugin", "1.0.0", "", dir.resolve("plugin.jar"), dir, Detected.NONE, name -> {
+            throw new McPublishException("No module named \"" + name + "\"");
+        }, "1.0.0");
+        List<Main.Outcome> outcomes = Main.publish(release, c.stores(), true, false, context());
+        for (int i = 0; i < c.stores().size(); i++) {
+            List<McPublishException> problems = Main.check(c.stores().get(i), release, context());
+            assertFalse(problems.isEmpty(), c.stores().get(i).name());
+            assertFalse(outcomes.get(i).ok());
+            assertEquals(problems.getFirst().getMessage(), outcomes.get(i).message());
+        }
+        assertEquals(2, Main.check(c.stores().get(2), release, context()).size(), "every problem of a store, not only the first");
+    }
+
+    @Test
+    void theCheckWritesItsProblemsForJpm() throws IOException {
+        dev.jpm.api.model.Module plugin = module("plugin", null);
+        Path file = plugin.dir().resolve(Config.FILE);
+        Files.writeString(file, "{\n  \"modrinth\": { \"project\": \"p\", \"status\": \"gone\", \"loaders\": [\"paper\"], \"gameVersions\": [\"1.21.4\"] }\n}");
+        dev.jpm.api.model.Project project = project(plugin);
+        List<McPublishException> problems = new ArrayList<>(Main.check(project, Main.parse(List.of("--check-config"))));
+        problems.add(new McPublishException("No module named \"x\""));
+        Path report = dir.resolve("problems.json");
+        assertEquals(1, Main.report(project, problems, report.toString()));
+        List<Object> written = (List<Object>) Jsonc.parse(Files.readString(report));
+        Map<String, Object> first = new LinkedHashMap<>();
+        first.put("severity", "error");
+        first.put("message", "\"modrinth\": \"status\" must be one of listed, archived, draft, unlisted, scheduled, unknown, not \"gone\"");
+        first.put("file", "plugin/mc-publish.jsonc");
+        first.put("line", new java.math.BigDecimal(2));
+        assertEquals(List.of(first, Map.of("severity", "error", "message", "No module named \"x\"")), written);
+
+        Files.writeString(dir.resolve(Config.FILE), "{}");
+        List<McPublishException> root = Main.check(project(module("a", null)), Main.parse(List.of("--check-config")));
+        assertEquals(1, root.size());
+        assertEquals(List.of(Map.of("severity", "error", "file", "mc-publish.jsonc", "message", root.getFirst().reason())),
+                Main.problems(dir, root));
+    }
+
+    @Test
+    void gameVersionsAreCheckedWithoutTheList() {
+        for (String ok : List.of("1.21.4", "latest", "1.20.6..1.21.4", "1.21..latest", "latest..latest", "1.21.x", "25w02a", "1.21-1.21.4"))
+            assertNull(GameVersions.problem(ok), ok);
+        for (String bad : List.of("", " ", "1.21.4..1.20.6", "latest..1.21", "1.20..snapshot", "1.19..1.20..1.21", "a.x"))
+            assertTrue(GameVersions.problem(bad) != null, bad);
     }
 
     /**

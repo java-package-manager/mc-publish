@@ -1,10 +1,12 @@
 package dev.jpm.mcpublish;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Minecraft versions as {@code "gameVersions"} writes them: exact versions ({@code "1.21.4"}), {@code "latest"} (the
@@ -16,6 +18,9 @@ public final class GameVersions {
      * Mojang's list of every Minecraft version, newest first.
      */
     public static final String MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+
+    private static final Pattern RELEASE = Pattern.compile("\\d+(\\.\\d+)+");
+    private static final Pattern PREFIX = Pattern.compile("\\d+(\\.\\d+)*");
 
     private final Http http;
     private final String manifestUrl;
@@ -40,6 +45,44 @@ public final class GameVersions {
     }
 
     /**
+     * What is wrong with a version as written in "gameVersions", found without Mojang's list: an empty version, a
+     * range whose ends are not releases (or {@code latest}) or that goes backwards, a wildcard that is not one.
+     * Whether a release exists needs the list, so only publishing finds that.
+     *
+     * @param filter a version as written in "gameVersions"
+     * @return what is wrong with it, or null
+     */
+    public static String problem(String filter) {
+        String f = filter.strip();
+        if (f.isEmpty()) return "a version is empty";
+        if (f.contains("..")) {
+            String[] ends = f.split("\\.\\.", -1);
+            if (ends.length != 2) return "\"" + f + "\" has more than one \"..\"";
+            for (String end : ends) {
+                String e = end.strip();
+                if (!e.equalsIgnoreCase("latest") && !RELEASE.matcher(e).matches())
+                    return "\"" + e + "\" in \"" + f + "\" is not a Minecraft release; a range is such as \"1.20.6..1.21.4\" or \"1.21..latest\"";
+            }
+            String from = ends[0].strip(), to = ends[1].strip();
+            boolean backwards = from.equalsIgnoreCase("latest") ? !to.equalsIgnoreCase("latest")
+                    : !to.equalsIgnoreCase("latest") && compare(from, to) > 0;
+            return backwards ? "\"" + f + "\" goes backwards; write the older version first" : null;
+        }
+        if (f.toLowerCase(java.util.Locale.ROOT).endsWith(".x") && !PREFIX.matcher(f.substring(0, f.length() - 2)).matches())
+            return "\"" + f + "\" is not a wildcard such as \"1.21.x\"";
+        return null;
+    }
+
+    private static int compare(String a, String b) {
+        String[] x = a.split("\\."), y = b.split("\\.");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int c = new BigInteger(i < x.length ? x[i] : "0").compareTo(new BigInteger(i < y.length ? y[i] : "0"));
+            if (c != 0) return c;
+        }
+        return 0;
+    }
+
+    /**
      * Expands the versions into exact release versions, oldest first.
      *
      * @param filters the versions as written
@@ -49,6 +92,8 @@ public final class GameVersions {
         Set<String> out = new LinkedHashSet<>();
         for (String f : filters) {
             String filter = f.strip();
+            String problem = problem(filter);
+            if (problem != null) throw new McPublishException(problem);
             if (!needsList(filter)) {
                 out.add(filter);
                 continue;

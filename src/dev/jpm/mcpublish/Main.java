@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
@@ -45,6 +46,7 @@ public final class Main {
               --changelog <text>      The changelog (default: this version's entry in CHANGELOG.md)
               --changelog-file <path> Read the changelog from this Markdown file
               --sync-only             Only sync the project pages (Modrinth's "body", Hangar's "page" and "pages")
+              --check-config          Only check mc-publish.jsonc, offline and without tokens (jpm check runs it)
 
             Configuration: mc-publish.jsonc next to the module's project.jsonc, one object for each store:
               {
@@ -100,14 +102,15 @@ public final class Main {
      * @param changelog     the changelog given, or null
      * @param changelogFile the changelog's file given, or null
      * @param syncOnly      only sync project pages
+     * @param checkConfig   only check the configuration
      */
     record Options(List<String> stores, List<String> modules, boolean dryRun, Path file, String changelog,
-                   Path changelogFile, boolean syncOnly) {
+                   Path changelogFile, boolean syncOnly, boolean checkConfig) {
     }
 
     static Options parse(List<String> args) {
         List<String> stores = new ArrayList<>(), modules = new ArrayList<>();
-        boolean dry = false, syncOnly = false;
+        boolean dry = false, syncOnly = false, checkConfig = false;
         Path file = null, changelogFile = null;
         String changelog = null;
         for (int i = 0; i < args.size(); i++) {
@@ -117,6 +120,7 @@ public final class Main {
             switch (option) {
                 case "--dry-run", "-n" -> dry = true;
                 case "--sync-only" -> syncOnly = true;
+                case "--check-config" -> checkConfig = true;
                 case "--module", "-m", "--file", "--changelog", "--changelog-file" -> {
                     if (value == null) {
                         if (i + 1 >= args.size()) throw new McPublishException(option + " needs a value");
@@ -138,7 +142,7 @@ public final class Main {
         }
         if (changelog != null && changelogFile != null)
             throw new McPublishException("Give --changelog or --changelog-file, not both");
-        return new Options(stores, modules, dry, file, changelog, changelogFile, syncOnly);
+        return new Options(stores, modules, dry, file, changelog, changelogFile, syncOnly, checkConfig);
     }
 
     /**
@@ -175,6 +179,7 @@ public final class Main {
         Path dir = Path.of(or(env.apply("JPM_PROJECT_DIR"), Path.of("").toAbsolutePath().toString()));
         String jpm = or(env.apply("JPM_EXE"), "jpm");
         dev.jpm.api.model.Project project = load(jpm, dir);
+        if (o.checkConfig()) return report(project, check(project, o), env.apply("JPM_CHECK_PROBLEMS"));
         List<Target> targets = targets(project, o);
         if (targets.isEmpty()) return 0;
         checkStoreNames(targets, o);
@@ -221,6 +226,7 @@ public final class Main {
             try {
                 Store store = Store.of(s, context);
                 if (syncOnly && !store.syncsPages()) continue;
+                if (!syncOnly) store.check(release);
                 if (dryRun) {
                     step("Would " + (syncOnly ? "sync" : "publish"), module + " " + release.version()
                             + (syncOnly ? "" : " (" + release.file().getFileName() + ")") + " to " + store.describe() + ":");
@@ -304,27 +310,140 @@ public final class Main {
      * alias for every module; when only such modules are named, the list is empty and there is nothing to do.
      */
     static List<Target> targets(dev.jpm.api.model.Project project, Options o) {
-        List<Target> out = new ArrayList<>();
-        boolean rootIsModule = false;
-        for (dev.jpm.api.model.Module m : project.modules()) {
-            if (m.dir().equals(project.dir())) rootIsModule = true;
-            if (!o.modules().isEmpty() && !o.modules().contains(m.name())) continue;
-            Config c = Config.read(m.dir());
-            if (c != null) out.add(new Target(m, c));
-        }
-        for (String n : o.modules()) {
-            if (project.modules().stream().noneMatch(m -> m.name().equals(n)))
-                throw new McPublishException("No module named \"" + n + "\"");
-        }
-        if (!rootIsModule && Files.isRegularFile(project.dir().resolve(Config.FILE)))
-            throw new McPublishException(project.dir().resolve(Config.FILE) + " is in the workspace root, which is no module; "
-                    + "move it next to the project.jsonc of the module whose jar it publishes");
+        List<Target> out = configured(project, o, Config.THROW);
         if (out.isEmpty() && o.modules().isEmpty())
             throw new McPublishException("Nothing to publish: no module has an " + Config.FILE + ". Add one next to project.jsonc:\n"
                     + "  { \"modrinth\": { \"project\": \"my-plugin\", \"loaders\": [\"paper\"], \"gameVersions\": [\"1.21.4\"] } }");
         if (o.file() != null && out.size() > 1)
             throw new McPublishException("--file uploads one file: choose its module with --module");
         return out;
+    }
+
+    /**
+     * The modules with an mc-publish.jsonc, as {@link #targets} selects them, whether or not there are any.
+     *
+     * @param report gets each problem of the files; {@link Config#THROW} stops at the first
+     */
+    static List<Target> configured(dev.jpm.api.model.Project project, Options o, Consumer<McPublishException> report) {
+        List<Target> out = new ArrayList<>();
+        boolean rootIsModule = false;
+        for (dev.jpm.api.model.Module m : project.modules()) {
+            if (m.dir().equals(project.dir())) rootIsModule = true;
+            if (!o.modules().isEmpty() && !o.modules().contains(m.name())) continue;
+            Config c = Config.read(m.dir(), report);
+            if (c != null) out.add(new Target(m, c));
+        }
+        for (String n : o.modules()) {
+            if (project.modules().stream().noneMatch(m -> m.name().equals(n)))
+                report.accept(new McPublishException("No module named \"" + n + "\""));
+        }
+        Path root = project.dir().resolve(Config.FILE);
+        if (!rootIsModule && Files.isRegularFile(root)) {
+            String why = "it is in the workspace root, which is no module; move it next to the project.jsonc of the module whose jar it publishes";
+            report.accept(new McPublishException(root + " is in the workspace root, which is no module; "
+                    + "move it next to the project.jsonc of the module whose jar it publishes", root, 0, why));
+        }
+        return out;
+    }
+
+    /**
+     * {@code --check-config}: what is wrong with the mc-publish.jsonc of each module the publish would read, found as
+     * publishing finds it (the same code reads the files and makes the stores, and {@link Store#check} looks at what
+     * depends on the module), but without a build, a token or the network, and without stopping at the first problem.
+     *
+     * @return the problems; none when every file is valid or there is none
+     */
+    static List<McPublishException> check(dev.jpm.api.model.Project project, Options o) {
+        List<McPublishException> problems = new ArrayList<>();
+        Options checking = new Options(List.of(), o.modules(), true, null, null, null, false, true);
+        Http http = new Http();
+        Store.Context context = new Store.Context(http, name -> null, new GameVersions(http, GameVersions.MANIFEST));
+        for (Target t : configured(project, checking, problems::add)) {
+            Release release;
+            try {
+                release = release(project, t, checking);
+            } catch (McPublishException e) {
+                problems.add(e);
+                continue;
+            }
+            for (Config.StoreConfig s : t.config().stores()) problems.addAll(check(s, release, context));
+        }
+        return problems;
+    }
+
+    /**
+     * The problems of one store: those of its object, then those {@link Store#check} finds on other lines, since a
+     * value of the wrong type is read as if it were not set, and one mistake is not reported twice.
+     */
+    static List<McPublishException> check(Config.StoreConfig s, Release release, Store.Context context) {
+        List<McPublishException> found = new ArrayList<>();
+        int own = 0;
+        try {
+            Store store = Store.of(s.reporting(found::add), context);
+            own = found.size();
+            if (store != null) store.check(release);
+        } catch (McPublishException e) {
+            found.add(e);
+        } catch (RuntimeException e) {
+            found.add(s.error("unexpected failure: " + e));
+        }
+        List<McPublishException> out = new ArrayList<>(found.subList(0, own));
+        Set<Integer> lines = new LinkedHashSet<>();
+        for (McPublishException e : out) lines.add(e.line());
+        for (McPublishException e : found.subList(own, found.size())) if (!lines.contains(e.line())) out.add(e);
+        return out;
+    }
+
+    /**
+     * Reports the problems {@link #check} found: to jpm in the file {@code JPM_CHECK_PROBLEMS} names (a JSON array of
+     * {@code {severity, message, file?, line?}}, paths relative to the project), else on stderr.
+     *
+     * @param report the file for jpm, or null
+     * @return 1 when there are problems, else 0
+     */
+    static int report(dev.jpm.api.model.Project project, List<McPublishException> problems, String report) {
+        boolean forJpm = report != null && !report.isBlank();
+        if (forJpm) {
+            try {
+                Files.writeString(Path.of(report), Jsonc.write(problems(project.dir(), problems)) + "\n");
+            } catch (IOException e) {
+                throw new McPublishException("Cannot write " + report + ": " + e.getMessage());
+            }
+        } else {
+            for (McPublishException p : problems) {
+                String where = p.file() == null ? "" : relative(project.dir(), p.file()) + (p.line() > 0 ? ":" + p.line() : "") + ": ";
+                System.err.println("error: " + where + p.reason());
+            }
+        }
+        if (problems.isEmpty()) {
+            step("Checked", Config.FILE);
+            return 0;
+        }
+        if (!forJpm)
+            System.err.println("error: " + problems.size() + " problem" + (problems.size() == 1 ? "" : "s") + " in " + Config.FILE);
+        return 1;
+    }
+
+    /**
+     * The problems as {@code jpm check} reads them from {@code JPM_CHECK_PROBLEMS}.
+     */
+    static List<Map<String, Object>> problems(Path projectDir, List<McPublishException> problems) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (McPublishException p : problems) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("severity", "error");
+            m.put("message", p.file() == null ? p.getMessage() : p.reason());
+            if (p.file() != null) m.put("file", relative(projectDir, p.file()));
+            if (p.file() != null && p.line() > 0) m.put("line", p.line());
+            out.add(m);
+        }
+        return out;
+    }
+
+    private static String relative(Path dir, Path file) {
+        Path abs = file.toAbsolutePath().normalize();
+        Path base = dir.toAbsolutePath().normalize();
+        return (abs.startsWith(base) ? base.relativize(abs) : abs).toString().replace('\\', '/');
     }
 
     static boolean bundle(dev.jpm.api.model.Module m) {
