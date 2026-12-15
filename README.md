@@ -42,7 +42,9 @@ jpm publish                     # the same as jpm mc-publish, together with ever
 
 jpm runs `jpm build --bundle` before either. `jpm publish` takes the options below but no store names, since they
 are arguments of `jpm mc-publish` alone. `jpm publish --module <name>` for a module without an `mc-publish.jsonc`
-does nothing (and says nothing), so the other extensions on `publish` handle it.
+does nothing (and says nothing), so the other extensions on `publish` handle it. When none of them has anything to
+do, jpm exits 3 (nothing to do), which `jpm changeset publish` takes as "do not tag this module". mc-publish never
+exits 3 itself.
 
 ```
 store                    A store's name in mc-publish.jsonc. Without one: every store
