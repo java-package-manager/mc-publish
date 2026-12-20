@@ -57,7 +57,6 @@ final class VoxelShop extends Store {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public String publish(Release release) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("api_key", token());

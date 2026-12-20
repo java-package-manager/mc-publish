@@ -104,15 +104,15 @@ mc-publish declares it as the schema of `mc-publish.jsonc`:
 
 Every store also takes:
 
-| Key | |
-|---|---|
-| `"type"` | The store's type when its name is not one: `modrinth`, `hangar`, `voxelshop`, `curseforge`, `bukkitdev`, `github` |
-| `"enabled"` | `false` leaves the store out, unless it is named on the command line |
-| `"optional"` | `true`: when the store fails, the run still succeeds (as Minotaur's `failSilently`); the failure is reported |
-| `"name"` | The version's title; `{version}` and `{module}` are filled in (default: the version) |
-| `"changelog"` | A changelog for this store only |
-| `"token"` | The environment variable with the token, if not the usual one (see [Tokens](#tokens)) |
-| `"api"` | The store's API URL, for a staging server or a mirror |
+| Key           |                                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `"type"`      | The store's type when its name is not one: `modrinth`, `hangar`, `voxelshop`, `curseforge`, `bukkitdev`, `github` |
+| `"enabled"`   | `false` leaves the store out, unless it is named on the command line                                              |
+| `"optional"`  | `true`: when the store fails, the run still succeeds (as Minotaur's `failSilently`); the failure is reported      |
+| `"name"`      | The version's title; `{version}` and `{module}` are filled in (default: the version)                              |
+| `"changelog"` | A changelog for this store only                                                                                   |
+| `"token"`     | The environment variable with the token, if not the usual one (see [Tokens](#tokens))                             |
+| `"api"`       | The store's API URL, for a staging server or a mirror                                                             |
 
 `jpm check` checks every `mc-publish.jsonc` of the project (the check `mc-publish:config`, when mc-publish is among the
 project's `"extensions"`; jpm runs checks of a project's extensions only): it reads them with the code that publishes, so it
@@ -158,8 +158,8 @@ Minotaur's `modrinthSyncBody` does: what is between `<!-- modrinth_exclude.start
 `<!-- store_exclude.end -->` (for every store). A description cannot be restored once replaced: check it with
 `--dry-run` first.
 
-Token: a [personal access token](https://modrinth.com/settings/pats) with the *Create versions* scope (and *Write
-projects* for `"body"`), in `MODRINTH_TOKEN`. To try it first, use the staging server:
+Token: a [personal access token](https://modrinth.com/settings/pats) with the _Create versions_ scope (and _Write
+projects_ for `"body"`), in `MODRINTH_TOKEN`. To try it first, use the staging server:
 `"api": "https://staging-api.modrinth.com"`.
 
 ### Hangar
@@ -207,7 +207,7 @@ jar for Paper, another module's for Velocity, and a download link for Waterfall:
 
 Without `"channel"`, the channel is looked up among the project's channels when publishing: releases go to
 `Release` (or the first channel that is not unstable), and pre-releases (versions with `snapshot`, `alpha`, `dev`,
-`beta`, `rc` or `pre`) to a channel with *Unstable* checked, preferably one named like the pre-release (`Beta` for
+`beta`, `rc` or `pre`) to a channel with _Unstable_ checked, preferably one named like the pre-release (`Beta` for
 `1.0.0-beta.1`). Hangar creates only `Release`: a project that publishes pre-releases needs an unstable channel, or
 the store fails rather than publishing a pre-release as stable.
 
@@ -219,8 +219,8 @@ version Hangar lists for the platform, which can be behind Mojang's.
 published (or with `--sync-only`); the pages must exist on Hangar. What is between `<!-- hangar_exclude.start -->`
 and `<!-- hangar_exclude.end -->`, or `<!-- store_exclude.start -->` and `<!-- store_exclude.end -->`, is left out.
 
-Token: an [API key](https://hangar.papermc.io/auth/settings/api-keys) with the *create_version* permission (and
-*edit_page* for pages), in `HANGAR_KEY`.
+Token: an [API key](https://hangar.papermc.io/auth/settings/api-keys) with the _create_version_ permission (and
+_edit_page_ for pages), in `HANGAR_KEY`.
 
 ### voxel.shop
 
@@ -342,13 +342,13 @@ jobs:
           CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
 ```
 
-Add the tokens under *Settings → Secrets and variables → Actions*. When a store fails, the step fails after
+Add the tokens under _Settings → Secrets and variables → Actions_. When a store fails, the step fails after
 trying every other store, and its log says which one and why; `jpm mc-publish <store>` publishes only that one again.
 
 ### With jpm-changeset
 
 With [jpm-changeset](https://github.com/java-package-manager/jpm-changeset) and
-[changeset-action](https://github.com/java-package-manager/changeset-action), a merged *Version* pull request writes
+[changeset-action](https://github.com/java-package-manager/changeset-action), a merged _Version_ pull request writes
 the release's `CHANGELOG.md` entry, which becomes the stores' changelog. changeset-action runs
 `jpm changeset publish`, which runs `jpm publish --module <name>` for every released module and tags it, so
 mc-publish needs no step of its own; the tokens go to the changeset-action step:
@@ -395,7 +395,7 @@ The sources have no `//` or `/* */` comments: decisions go into [docs/adr](docs/
 ## Releasing
 
 Releases come from changesets: `jpm changeset` adds one to a pull request, and once merged, CI keeps a
-*Version* pull request with the new version and `CHANGELOG.md`. Merging it tags the commit and creates a GitHub
+_Version_ pull request with the new version and `CHANGELOG.md`. Merging it tags the commit and creates a GitHub
 release with `mc-publish.schema.json`, for its stable URL. jpm installs extensions from their Git source, so the
 tag is the release: `jpm add github:java-package-manager/mc-publish` installs the newest tag.
 

@@ -5,13 +5,13 @@ and [docs/adr](docs/adr).
 
 ## Commands
 
-| What | Command |
-|---|---|
-| Checks (jpm-format's formatting and lint, changesets), then the tests, as CI runs them | `jpm check` |
-| Tests | `jpm test` |
-| Format | `jpm format` |
-| Changeset for a change | `jpm changeset` |
-| Dry run on a project | `JPM_EXE=jpm JPM_PROJECT_DIR=<project> jpm start -- --dry-run` |
+| What                                                                                   | Command                                                        |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Checks (jpm-format's formatting and lint, changesets), then the tests, as CI runs them | `jpm check`                                                    |
+| Tests                                                                                  | `jpm test`                                                     |
+| Format                                                                                 | `jpm format`                                                   |
+| Changeset for a change                                                                 | `jpm changeset`                                                |
+| Dry run on a project                                                                   | `JPM_EXE=jpm JPM_PROJECT_DIR=<project> jpm start -- --dry-run` |
 
 ## Where things live
 

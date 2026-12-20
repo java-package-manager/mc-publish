@@ -4,6 +4,9 @@ import dev.jpm.api.client.JpmClient;
 import dev.jpm.api.client.JpmError;
 import dev.jpm.api.client.LoadOptions;
 import dev.jpm.api.json.Jsonc;
+import dev.jpm.api.model.Dependency;
+import dev.jpm.api.model.Module;
+import dev.jpm.api.model.Project;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -151,7 +154,7 @@ public final class Main {
      * @param module the module, as jpm describes it
      * @param config its mc-publish.jsonc
      */
-    record Target(dev.jpm.api.model.Module module, Config config) {
+    record Target(Module module, Config config) {
     }
 
     /**
@@ -178,7 +181,7 @@ public final class Main {
         Options o = parse(args);
         Path dir = Path.of(or(env.apply("JPM_PROJECT_DIR"), Path.of("").toAbsolutePath().toString()));
         String jpm = or(env.apply("JPM_EXE"), "jpm");
-        dev.jpm.api.model.Project project = load(jpm, dir);
+        Project project = load(jpm, dir);
         if (o.checkConfig()) return report(project, check(project, o), env.apply("JPM_CHECK_PROBLEMS"));
         List<Target> targets = targets(project, o);
         if (targets.isEmpty()) return 0;
@@ -195,7 +198,7 @@ public final class Main {
      * Publishes one module to its stores. A store that fails, whether its configuration is wrong or its upload is
      * refused, is reported and the next store is tried.
      */
-    static List<Outcome> publish(dev.jpm.api.model.Project project, Target t, Options o, Store.Context context) {
+    static List<Outcome> publish(Project project, Target t, Options o, Store.Context context) {
         String module = t.module().name();
         Release release;
         try {
@@ -309,7 +312,7 @@ public final class Main {
      * that has none is left out without a word, since {@code jpm publish --module <name>} runs every extension on the
      * alias for every module; when only such modules are named, the list is empty and there is nothing to do.
      */
-    static List<Target> targets(dev.jpm.api.model.Project project, Options o) {
+    static List<Target> targets(Project project, Options o) {
         List<Target> out = configured(project, o, Config.THROW);
         if (out.isEmpty() && o.modules().isEmpty())
             throw new McPublishException("Nothing to publish: no module has an " + Config.FILE + ". Add one next to project.jsonc:\n"
@@ -324,10 +327,10 @@ public final class Main {
      *
      * @param report gets each problem of the files; {@link Config#THROW} stops at the first
      */
-    static List<Target> configured(dev.jpm.api.model.Project project, Options o, Consumer<McPublishException> report) {
+    static List<Target> configured(Project project, Options o, Consumer<McPublishException> report) {
         List<Target> out = new ArrayList<>();
         boolean rootIsModule = false;
-        for (dev.jpm.api.model.Module m : project.modules()) {
+        for (Module m : project.modules()) {
             if (m.dir().equals(project.dir())) rootIsModule = true;
             if (!o.modules().isEmpty() && !o.modules().contains(m.name())) continue;
             Config c = Config.read(m.dir(), report);
@@ -353,7 +356,7 @@ public final class Main {
      *
      * @return the problems; none when every file is valid or there is none
      */
-    static List<McPublishException> check(dev.jpm.api.model.Project project, Options o) {
+    static List<McPublishException> check(Project project, Options o) {
         List<McPublishException> problems = new ArrayList<>();
         Options checking = new Options(List.of(), o.modules(), true, null, null, null, false, true);
         Http http = new Http();
@@ -401,7 +404,7 @@ public final class Main {
      * @param report the file for jpm, or null
      * @return 1 when there are problems, else 0
      */
-    static int report(dev.jpm.api.model.Project project, List<McPublishException> problems, String report) {
+    static int report(Project project, List<McPublishException> problems, String report) {
         boolean forJpm = report != null && !report.isBlank();
         if (forJpm) {
             try {
@@ -446,22 +449,22 @@ public final class Main {
         return (abs.startsWith(base) ? base.relativize(abs) : abs).toString().replace('\\', '/');
     }
 
-    static boolean bundle(dev.jpm.api.model.Module m) {
+    static boolean bundle(Module m) {
         return "bundle".equals(m.packaging());
     }
 
     /**
      * The jar of jpm build: dist/&lt;name&gt;-&lt;version&gt;.jar, or its -bundle.jar for {@code "package": "bundle"}.
      */
-    static Path jar(dev.jpm.api.model.Module m) {
+    static Path jar(Module m) {
         Path jar = m.jar();
         if (!bundle(m)) return jar;
         String name = jar.getFileName().toString();
         return jar.resolveSibling(name.substring(0, name.length() - ".jar".length()) + "-bundle.jar");
     }
 
-    static Release release(dev.jpm.api.model.Project project, Target t, Options o) {
-        dev.jpm.api.model.Module m = t.module();
+    static Release release(Project project, Target t, Options o) {
+        Module m = t.module();
         Path file = o.file() != null ? o.file().toAbsolutePath() : jar(m);
         if (!Files.isRegularFile(file) && !o.dryRun() && !o.syncOnly())
             throw new McPublishException(file + " does not exist" + (o.file() == null ? "; run `jpm build" + (bundle(m) ? " --bundle" : "") + "`" : ""));
@@ -476,11 +479,11 @@ public final class Main {
         if (changelog == null) changelog = Changelog.entry(m.dir().resolve("CHANGELOG.md"), m.version());
         if (changelog == null) changelog = "";
         Map<String, String> dependencies = new LinkedHashMap<>();
-        for (dev.jpm.api.model.Dependency d : m.dependencies())
+        for (Dependency d : m.dependencies())
             dependencies.put(d.key(), d.resolved() != null ? d.resolved() : d.spec());
         Detected detected = Detected.from(dependencies, m.folders() == null ? List.of() : m.folders().resources());
         Function<String, Path> jars = name -> {
-            for (dev.jpm.api.model.Module other : project.modules())
+            for (Module other : project.modules())
                 if (other.name().equals(name)) return jar(other);
             throw new McPublishException("No module named \"" + name + "\" (\"module\" in " + Config.FILE + ")");
         };
@@ -488,7 +491,7 @@ public final class Main {
         return new Release(m.name(), m.version(), changelog.strip(), file, m.dir(), detected, jars, tag);
     }
 
-    static dev.jpm.api.model.Project load(String jpm, Path dir) {
+    static Project load(String jpm, Path dir) {
         try (JpmClient client = JpmClient.start(List.of(jpm, "api"), dir, Map.of(), "jpm-mc-publish", VERSION)) {
             return client.load(dir, LoadOptions.defaults());
         } catch (JpmError e) {

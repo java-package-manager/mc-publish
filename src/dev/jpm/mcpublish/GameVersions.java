@@ -4,6 +4,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -41,7 +42,7 @@ public final class GameVersions {
      * @return whether it needs Mojang's list
      */
     static boolean needsList(String filter) {
-        return filter.equalsIgnoreCase("latest") || filter.contains("..") || filter.toLowerCase(java.util.Locale.ROOT).endsWith(".x");
+        return filter.equalsIgnoreCase("latest") || filter.contains("..") || filter.toLowerCase(Locale.ROOT).endsWith(".x");
     }
 
     /**
@@ -68,7 +69,7 @@ public final class GameVersions {
                     : !to.equalsIgnoreCase("latest") && compare(from, to) > 0;
             return backwards ? "\"" + f + "\" goes backwards; write the older version first" : null;
         }
-        if (f.toLowerCase(java.util.Locale.ROOT).endsWith(".x") && !PREFIX.matcher(f.substring(0, f.length() - 2)).matches())
+        if (f.toLowerCase(Locale.ROOT).endsWith(".x") && !PREFIX.matcher(f.substring(0, f.length() - 2)).matches())
             return "\"" + f + "\" is not a wildcard such as \"1.21.x\"";
         return null;
     }

@@ -1,5 +1,6 @@
 package dev.jpm.mcpublish;
 
+import java.io.FileNotFoundException;
 import java.net.URLEncoder;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
@@ -114,7 +115,7 @@ final class GitHub extends Store {
     private static HttpRequest.BodyPublisher fileBody(Path file) {
         try {
             return HttpRequest.BodyPublishers.ofFile(file);
-        } catch (java.io.FileNotFoundException e) {
+        } catch (FileNotFoundException e) {
             throw new McPublishException(file + " does not exist");
         }
     }

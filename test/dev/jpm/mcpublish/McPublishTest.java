@@ -2,12 +2,15 @@ package dev.jpm.mcpublish;
 
 import com.sun.net.httpserver.HttpServer;
 import dev.jpm.api.json.Jsonc;
+import dev.jpm.api.model.Module;
+import dev.jpm.api.model.Project;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -129,7 +132,7 @@ class McPublishTest {
         List<Main.Outcome> outcomes = Main.publish(release("1.0.0"), c.stores(), false, false, context());
         assertEquals(List.of("modrinth", "hangar", "unknown-store", "voxelshop"), outcomes.stream().map(Main.Outcome::store).toList());
         assertEquals(List.of(false, false, false, true), outcomes.stream().map(Main.Outcome::ok).toList());
-        assertTrue(outcomes.get(0).message().contains("HTTP 500"), outcomes.get(0).message());
+        assertTrue(outcomes.getFirst().message().contains("HTTP 500"), outcomes.getFirst().message());
         assertTrue(outcomes.get(2).message().contains("unknown store type"), outcomes.get(2).message());
         only("PUT", "/voxel/put");
         assertEquals(1, Main.report(outcomes, false));
@@ -282,8 +285,8 @@ class McPublishTest {
         Config c = config("""
                 { "modrinth-legacy": { "type": "modrinth", "project": "p", "loaders": ["paper"], "gameVersions": ["1.21.4"] },
                   "named": { "type": "github", "token": "MY_TOKEN" } }""");
-        Store legacy = Store.of(c.stores().get(0), context());
-        McPublishException missing = assertThrows(McPublishException.class, () -> legacy.token());
+        Store legacy = Store.of(c.stores().getFirst(), context());
+        McPublishException missing = assertThrows(McPublishException.class, legacy::token);
         assertTrue(missing.getMessage().contains("MC_PUBLISH_MODRINTH_LEGACY_TOKEN or MODRINTH_TOKEN"), missing.getMessage());
         env.put("MODRINTH_TOKEN", "usual");
         assertEquals("usual", legacy.token());
@@ -291,7 +294,7 @@ class McPublishTest {
         assertEquals("own", legacy.token());
         Store named = Store.of(c.stores().get(1), context());
         env.put("GITHUB_TOKEN", "ignored");
-        assertThrows(McPublishException.class, () -> named.token());
+        assertThrows(McPublishException.class, named::token);
         env.put("MY_TOKEN", "mine");
         assertEquals("mine", named.token());
     }
@@ -372,24 +375,24 @@ class McPublishTest {
         assertThrows(McPublishException.class, () -> Main.parse(List.of("--changelog", "a", "--changelog-file", "b")));
     }
 
-    dev.jpm.api.model.Module module(String name, String packaging) throws IOException {
+    Module module(String name, String packaging) throws IOException {
         Path d = Files.createDirectories(dir.resolve(name));
-        return new dev.jpm.api.model.Module(name, null, "1.0.0", null, null, null, d, name, null, packaging, null, Map.of(), null,
+        return new Module(name, null, "1.0.0", null, null, null, d, name, null, packaging, null, Map.of(), null,
                 d.resolve("dist/" + name + "-1.0.0.jar"), null, List.of(), List.of(), List.of(), List.of(), Map.of(), null);
     }
 
     @Test
     void aModuleNamedWithoutAConfigurationHasNothingToDo() throws IOException {
-        dev.jpm.api.model.Module plugin = module("plugin", "bundle"), library = module("library", null);
+        Module plugin = module("plugin", "bundle"), library = module("library", null);
         Files.writeString(plugin.dir().resolve(Config.FILE), "{ \"modrinth\": { \"project\": \"p\" } }");
-        dev.jpm.api.model.Project project = new dev.jpm.api.model.Project(dir, "w", "1.0.0", true, List.of(), Map.of(), List.of(),
+        Project project = new Project(dir, "w", "1.0.0", true, List.of(), Map.of(), List.of(),
                 List.of(plugin, library), false);
         assertEquals(List.of(), Main.targets(project, Main.parse(List.of("--module", "library"))));
         assertEquals(List.of("plugin"), Main.targets(project, Main.parse(List.of("--module", "library", "--module", "plugin")))
                 .stream().map(t -> t.module().name()).toList());
         assertEquals(List.of("plugin"), Main.targets(project, Main.parse(List.of())).stream().map(t -> t.module().name()).toList());
         assertThrows(McPublishException.class, () -> Main.targets(project, Main.parse(List.of("--module", "nope"))));
-        dev.jpm.api.model.Project libraryOnly = new dev.jpm.api.model.Project(dir, "w", "1.0.0", true, List.of(), Map.of(),
+        Project libraryOnly = new Project(dir, "w", "1.0.0", true, List.of(), Map.of(),
                 List.of(), List.of(library), false);
         assertTrue(assertThrows(McPublishException.class, () -> Main.targets(libraryOnly, Main.parse(List.of()))).getMessage()
                 .startsWith("Nothing to publish"));
@@ -558,9 +561,9 @@ class McPublishTest {
         assertTrue(calls.stream().noneMatch(x -> x.method().equals("POST") && !x.path().startsWith("/hangar/authenticate")), calls.toString());
         List<Call> pages = calls.stream().filter(x -> x.path().equals("/hangar/pages/edit/MyPlugin")).toList();
         assertEquals(2, pages.size());
-        assertEquals(Map.of("path", "", "content", "# Plugin\n"), Jsonc.parse(pages.get(0).body()));
+        assertEquals(Map.of("path", "", "content", "# Plugin\n"), Jsonc.parse(pages.getFirst().body()));
         assertEquals(Map.of("path", "Commands", "content", "/plugin\n"), Jsonc.parse(pages.get(1).body()));
-        assertEquals("jwt", pages.get(0).headers().get("Authorization").getFirst());
+        assertEquals("jwt", pages.getFirst().headers().get("Authorization").getFirst());
     }
 
     @Test
@@ -694,13 +697,13 @@ class McPublishTest {
         assertEquals(List.of("bukkit", "folia", "velocity"), List.copyOf(bare.loaders()));
     }
 
-    dev.jpm.api.model.Project project(dev.jpm.api.model.Module... modules) {
-        return new dev.jpm.api.model.Project(dir, "w", "1.0.0", true, List.of(), Map.of(), List.of(), List.of(modules), false);
+    Project project(Module... modules) {
+        return new Project(dir, "w", "1.0.0", true, List.of(), Map.of(), List.of(), List.of(modules), false);
     }
 
     @Test
     void theCheckFindsNothingInAValidConfigurationOrWithoutOne() throws IOException {
-        dev.jpm.api.model.Module plugin = module("plugin", "bundle"), library = module("library", null);
+        Module plugin = module("plugin", "bundle"), library = module("library", null);
         assertEquals(List.of(), Main.check(project(plugin, library), Main.parse(List.of("--check-config"))));
         Path report = dir.resolve("problems.json");
         assertEquals(0, Main.report(project(plugin, library), List.of(), report.toString()));
@@ -725,7 +728,7 @@ class McPublishTest {
 
     @Test
     void theCheckReportsEveryProblemWithItsFileAndLine() throws IOException {
-        dev.jpm.api.model.Module plugin = module("plugin", null), other = module("other", null);
+        Module plugin = module("plugin", null), other = module("other", null);
         Files.writeString(plugin.dir().resolve(Config.FILE), """
                 {
                   "modrinth": {
@@ -752,7 +755,7 @@ class McPublishTest {
                 "plugin/mc-publish.jsonc:5", "plugin/mc-publish.jsonc:6", "plugin/mc-publish.jsonc:2", "plugin/mc-publish.jsonc:7", "plugin/mc-publish.jsonc:12",
                 "plugin/mc-publish.jsonc:15", "plugin/mc-publish.jsonc:15", "plugin/mc-publish.jsonc:16"), found, problems.toString());
         List<String> reasons = problems.stream().map(McPublishException::reason).toList();
-        assertTrue(reasons.get(0).startsWith("\"curseforge\" must be an object"), reasons.get(0));
+        assertTrue(reasons.getFirst().startsWith("\"curseforge\" must be an object"), reasons.getFirst());
         assertTrue(reasons.get(1).contains("at line 3"), reasons.get(1));
         assertTrue(reasons.get(2).startsWith("\"modrinth\": unknown key \"loader\""), reasons.get(2));
         assertTrue(reasons.get(3).contains("goes backwards"), reasons.get(3));
@@ -797,10 +800,10 @@ class McPublishTest {
 
     @Test
     void theCheckWritesItsProblemsForJpm() throws IOException {
-        dev.jpm.api.model.Module plugin = module("plugin", null);
+        Module plugin = module("plugin", null);
         Path file = plugin.dir().resolve(Config.FILE);
         Files.writeString(file, "{\n  \"modrinth\": { \"project\": \"p\", \"status\": \"gone\", \"loaders\": [\"paper\"], \"gameVersions\": [\"1.21.4\"] }\n}");
-        dev.jpm.api.model.Project project = project(plugin);
+        Project project = project(plugin);
         List<McPublishException> problems = new ArrayList<>(Main.check(project, Main.parse(List.of("--check-config"))));
         problems.add(new McPublishException("No module named \"x\""));
         Path report = dir.resolve("problems.json");
@@ -810,7 +813,7 @@ class McPublishTest {
         first.put("severity", "error");
         first.put("message", "\"modrinth\": \"status\" must be one of listed, archived, draft, unlisted, scheduled, unknown, not \"gone\"");
         first.put("file", "plugin/mc-publish.jsonc");
-        first.put("line", new java.math.BigDecimal(2));
+        first.put("line", new BigDecimal(2));
         assertEquals(List.of(first, Map.of("severity", "error", "message", "No module named \"x\"")), written);
 
         Files.writeString(dir.resolve(Config.FILE), "{}");

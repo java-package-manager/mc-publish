@@ -30,6 +30,6 @@ without publishing, use a store's staging server where it has one (Modrinth:
 ## Workflow and releases
 
 - Each change that users notice comes with a changeset (`jpm changeset`); `jpm check` fails without one.
-- Once merged into `main`, CI keeps a *Version* pull request with the new version and `CHANGELOG.md`. Merging
+- Once merged into `main`, CI keeps a _Version_ pull request with the new version and `CHANGELOG.md`. Merging
   it tags the commit (jpm builds extensions from source, so the tag is the release) and creates a GitHub
   release with `mc-publish.schema.json`, for its stable URL.
