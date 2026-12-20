@@ -378,21 +378,21 @@ class McPublishTest {
     Module module(String name, String packaging) throws IOException {
         Path d = Files.createDirectories(dir.resolve(name));
         return new Module(name, null, "1.0.0", null, null, null, d, name, null, packaging, null, Map.of(), null,
-                d.resolve("dist/" + name + "-1.0.0.jar"), null, List.of(), List.of(), List.of(), List.of(), Map.of(), null);
+                d.resolve("dist/" + name + "-1.0.0.jar"), null, List.of(), List.of(), List.of(), List.of(), null, null);
     }
 
     @Test
     void aModuleNamedWithoutAConfigurationHasNothingToDo() throws IOException {
         Module plugin = module("plugin", "bundle"), library = module("library", null);
         Files.writeString(plugin.dir().resolve(Config.FILE), "{ \"modrinth\": { \"project\": \"p\" } }");
-        Project project = new Project(dir, "w", "1.0.0", true, List.of(), Map.of(), List.of(),
+        Project project = new Project(dir, "w", "1.0.0", true, List.of(), List.of(),
                 List.of(plugin, library), false);
         assertEquals(List.of(), Main.targets(project, Main.parse(List.of("--module", "library"))));
         assertEquals(List.of("plugin"), Main.targets(project, Main.parse(List.of("--module", "library", "--module", "plugin")))
                 .stream().map(t -> t.module().name()).toList());
         assertEquals(List.of("plugin"), Main.targets(project, Main.parse(List.of())).stream().map(t -> t.module().name()).toList());
         assertThrows(McPublishException.class, () -> Main.targets(project, Main.parse(List.of("--module", "nope"))));
-        Project libraryOnly = new Project(dir, "w", "1.0.0", true, List.of(), Map.of(),
+        Project libraryOnly = new Project(dir, "w", "1.0.0", true, List.of(),
                 List.of(), List.of(library), false);
         assertTrue(assertThrows(McPublishException.class, () -> Main.targets(libraryOnly, Main.parse(List.of()))).getMessage()
                 .startsWith("Nothing to publish"));
@@ -698,7 +698,7 @@ class McPublishTest {
     }
 
     Project project(Module... modules) {
-        return new Project(dir, "w", "1.0.0", true, List.of(), Map.of(), List.of(), List.of(modules), false);
+        return new Project(dir, "w", "1.0.0", true, List.of(), List.of(), List.of(modules), false);
     }
 
     @Test
