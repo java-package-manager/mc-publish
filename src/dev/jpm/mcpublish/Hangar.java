@@ -21,8 +21,8 @@ final class Hangar extends Store {
     /**
      * The keys it takes besides {@link Store#COMMON_KEYS}.
      */
-    static final Set<String> KEYS = Set.of("project", "channel", "platforms", "platform", "gameVersions", "dependencies",
-            "page", "pages");
+    static final Set<String> KEYS =
+            Set.of("project", "channel", "platforms", "platform", "gameVersions", "dependencies", "page", "pages");
 
     /**
      * The keys of a platform's object.
@@ -35,9 +35,14 @@ final class Hangar extends Store {
      * A platform, with where its jar comes from: one of file, module and url, or none for the module's own jar.
      * {@code config} is its object, or null when it is given as its versions alone.
      */
-    private record Platform(String name, List<String> versions, String file, String module, String url,
-                            List<Map<String, Object>> dependencies, Config.StoreConfig config) {
-    }
+    private record Platform(
+            String name,
+            List<String> versions,
+            String file,
+            String module,
+            String url,
+            List<Map<String, Object>> dependencies,
+            Config.StoreConfig config) {}
 
     private final String project;
     private final Map<String, List<String>> hangarVersions = new LinkedHashMap<>();
@@ -51,7 +56,8 @@ final class Hangar extends Store {
         Map<String, Object> given = config.object("platforms");
         if (given != null) {
             if (config.settings().containsKey("platform") || config.settings().containsKey("gameVersions"))
-                config.fail(config.error("platforms", "give \"platforms\", or \"platform\" with \"gameVersions\", not both"));
+                config.fail(config.error(
+                        "platforms", "give \"platforms\", or \"platform\" with \"gameVersions\", not both"));
             if (given.isEmpty()) config.fail(config.error("platforms", "\"platforms\" is empty"));
             for (Map.Entry<String, Object> e : given.entrySet()) {
                 Platform p = platform(e.getKey(), e.getValue());
@@ -69,22 +75,33 @@ final class Hangar extends Store {
             for (Map.Entry<String, Object> e : pages.entrySet()) {
                 if (e.getValue() instanceof String path) config.placeholders("pages", path);
                 else
-                    config.fail(config.error("pages", "each of \"pages\" is a page's path with its Markdown file, such as \"Commands\": \"docs/commands.md\""));
+                    config.fail(config.error(
+                            "pages",
+                            "each of \"pages\" is a page's path with its Markdown file, such as \"Commands\": "
+                                    + "\"docs/commands.md\""));
             }
         }
     }
 
     private Platform platform(String name, Object value) {
-        Config.StoreConfig platforms = config.nested(config.name(), Config.StoreConfig.cast(config.settings().get("platforms") instanceof Map<?, ?> m ? m : Map.of()), "platforms");
+        Config.StoreConfig platforms = config.nested(
+                config.name(),
+                Config.StoreConfig.cast(config.settings().get("platforms") instanceof Map<?, ?> m ? m : Map.of()),
+                "platforms");
         String p = platformName(platforms, name, name);
         if (!(value instanceof Map<?, ?> map)) {
             List<String> versions = platforms.gameVersions(name);
             return p == null ? null : new Platform(p, versions, null, null, null, List.of(), null);
         }
-        Config.StoreConfig o = config.nested(config.name() + "\", platform \"" + name, Config.StoreConfig.cast(map), "platforms", name);
+        Config.StoreConfig o = config.nested(
+                config.name() + "\", platform \"" + name, Config.StoreConfig.cast(map), "platforms", name);
         for (String key : o.settings().keySet()) {
             if (!PLATFORM_KEYS.contains(key))
-                o.fail(o.error(key, "unknown key \"" + key + "\"; a platform takes " + String.join(", ", PLATFORM_KEYS.stream().sorted().toList())));
+                o.fail(o.error(
+                        key,
+                        "unknown key \"" + key
+                                + "\"; a platform takes "
+                                + String.join(", ", PLATFORM_KEYS.stream().sorted().toList())));
         }
         String file = o.template("file", null), module = o.string("module", null), url = o.template("url", null);
         int sources = (file == null ? 0 : 1) + (module == null ? 0 : 1) + (url == null ? 0 : 1);
@@ -98,7 +115,8 @@ final class Hangar extends Store {
     private static String platformName(Config.StoreConfig in, String key, String name) {
         String p = name.toLowerCase(Locale.ROOT);
         if (!PLATFORMS.contains(p)) {
-            in.fail(in.error(key, "unknown Hangar platform \"" + name + "\"; it is one of " + String.join(", ", PLATFORMS)));
+            in.fail(in.error(
+                    key, "unknown Hangar platform \"" + name + "\"; it is one of " + String.join(", ", PLATFORMS)));
             return null;
         }
         return p.toUpperCase(Locale.ROOT);
@@ -106,21 +124,26 @@ final class Hangar extends Store {
 
     @Override
     public void check(Release release) {
-        each(() -> platforms(release), () -> {
-            for (Platform p : platforms) {
-                if (p.module() == null) continue;
-                try {
-                    release.jars().apply(p.module());
-                } catch (McPublishException e) {
-                    p.config().fail(p.config().error("module", "no module named \"" + p.module() + "\" in the project"));
-                }
-            }
-        }, () -> {
-            checkPage(release, "page", config.string("page", null));
-            Map<String, Object> pages = config.object("pages");
-            if (pages != null)
-                for (Object path : pages.values()) if (path instanceof String s) checkPage(release, "pages", s);
-        });
+        each(
+                () -> platforms(release),
+                () -> {
+                    for (Platform p : platforms) {
+                        if (p.module() == null) continue;
+                        try {
+                            release.jars().apply(p.module());
+                        } catch (McPublishException e) {
+                            p.config().fail(p.config()
+                                    .error("module", "no module named \"" + p.module() + "\" in the project"));
+                        }
+                    }
+                },
+                () -> {
+                    checkPage(release, "page", config.string("page", null));
+                    Map<String, Object> pages = config.object("pages");
+                    if (pages != null)
+                        for (Object path : pages.values())
+                            if (path instanceof String s) checkPage(release, "pages", s);
+                });
     }
 
     @Override
@@ -137,7 +160,10 @@ final class Hangar extends Store {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> d : given) {
             if (!(d.get("name") instanceof String name)) {
-                in.fail(in.error("dependencies", "each of \"dependencies\" needs a \"name\" (the Hangar project, or any name with \"externalUrl\")"));
+                in.fail(in.error(
+                        "dependencies",
+                        "each of \"dependencies\" needs a \"name\" (the Hangar project, or any name with "
+                                + "\"externalUrl\")"));
                 continue;
             }
             Map<String, Object> dep = new LinkedHashMap<>();
@@ -157,22 +183,44 @@ final class Hangar extends Store {
         List<Platform> out = new ArrayList<>();
         if (platforms.isEmpty()) {
             for (Map.Entry<String, String> e : found.entrySet())
-                out.add(new Platform(e.getKey().toUpperCase(Locale.ROOT), e.getValue() == null ? List.of() : List.of(e.getValue()),
-                        null, null, null, List.of(), null));
+                out.add(new Platform(
+                        e.getKey().toUpperCase(Locale.ROOT),
+                        e.getValue() == null ? List.of() : List.of(e.getValue()),
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        null));
             if (out.isEmpty())
-                throw config.error("platforms", "\"platforms\" is required, such as \"platforms\": { \"paper\": [\"1.21-1.21.4\"] }; no platform"
-                        + " API (paper-api, velocity-api, …) or descriptor (plugin.yml, …) was found in the module");
+                throw config.error(
+                        "platforms",
+                        "\"platforms\" is required, such as \"platforms\": { \"paper\": [\"1.21-1.21.4\"] }; no "
+                                + "platform"
+                                + " API (paper-api, velocity-api, …) or descriptor (plugin.yml, …) was found in the "
+                                + "module");
         } else {
             for (Platform p : platforms) {
                 String version = found.get(p.name().toLowerCase(Locale.ROOT));
-                out.add(p.versions().isEmpty() && version != null
-                        ? new Platform(p.name(), List.of(version), p.file(), p.module(), p.url(), p.dependencies(), p.config()) : p);
+                out.add(
+                        p.versions().isEmpty() && version != null
+                                ? new Platform(
+                                        p.name(),
+                                        List.of(version),
+                                        p.file(),
+                                        p.module(),
+                                        p.url(),
+                                        p.dependencies(),
+                                        p.config())
+                                : p);
             }
         }
         for (Platform p : out) {
             if (p.versions().isEmpty())
-                throw config.error("platforms", "the versions of " + p.name().toLowerCase(Locale.ROOT) + " are required, such as "
-                        + "\"platforms\": { \"" + p.name().toLowerCase(Locale.ROOT) + "\": [\"1.21-1.21.4\"] }; none were found in the module");
+                throw config.error(
+                        "platforms",
+                        "the versions of " + p.name().toLowerCase(Locale.ROOT) + " are required, such as "
+                                + "\"platforms\": { \"" + p.name().toLowerCase(Locale.ROOT)
+                                + "\": [\"1.21-1.21.4\"] }; none were found in the module");
         }
         return out;
     }
@@ -185,14 +233,20 @@ final class Hangar extends Store {
     private List<String> hangarVersions(String platform) {
         List<String> known = hangarVersions.get(platform);
         if (known != null) return known;
-        Object list = context.http().send(Http.request(api("https://hangar.papermc.io/api/v1") + "/platforms/" + platform + "/versions").GET().build())
-                .expect("Hangar: the versions of " + platform).jsonValue();
+        Object list = context.http()
+                .send(
+                        Http.request(api("https://hangar.papermc.io/api/v1") + "/platforms/" + platform + "/versions")
+                                .GET()
+                                .build())
+                .expect("Hangar: the versions of " + platform)
+                .jsonValue();
         List<String> out = new ArrayList<>();
         for (Object o : (List<Object>) list) {
             Map<String, Object> v = (Map<String, Object>) o;
             List<Object> sub = (List<Object>) v.getOrDefault("subVersions", List.of());
             if (sub.isEmpty()) out.add(String.valueOf(v.get("version")));
-            else for (Object x : sub) out.add(String.valueOf(x));
+            else
+                for (Object x : sub) out.add(String.valueOf(x));
         }
         hangarVersions.put(platform, out);
         return out;
@@ -214,14 +268,16 @@ final class Hangar extends Store {
         List<Object> args = body.get("messageArgs") instanceof List<?> l ? (List<Object>) l : List.of();
         String arg = args.isEmpty() ? "" : String.valueOf(args.getFirst());
         String hint = switch (message) {
-            case "version.new.error.duplicateNameAndPlatform" ->
-                    project + " already has a version " + release.version();
-            case "version.new.error.invalidPluginDependencyNamespace" ->
-                    "the dependency \"" + arg + "\" is not a project on Hangar;"
-                            + " give it the \"externalUrl\" where it is downloaded instead";
-            default ->
-                    message.startsWith("Invalid version: ") ? invalidVersion(message.substring("Invalid version: ".length()),
-                            (Map<String, Object>) upload.get("platformDependencies")) : null;
+            case "version.new.error.duplicateNameAndPlatform" -> project + " already has a version "
+                    + release.version();
+            case "version.new.error.invalidPluginDependencyNamespace" -> "the dependency \"" + arg
+                    + "\" is not a project on Hangar;"
+                    + " give it the \"externalUrl\" where it is downloaded instead";
+            default -> message.startsWith("Invalid version: ")
+                    ? invalidVersion(
+                            message.substring("Invalid version: ".length()),
+                            (Map<String, Object>) upload.get("platformDependencies"))
+                    : null;
         };
         if (hint == null) r.expect("Hangar refused the version");
         return new McPublishException("Hangar refused the version: " + hint);
@@ -235,10 +291,12 @@ final class Hangar extends Store {
             } catch (McPublishException e) {
                 continue;
             }
-            if (known.contains(version) || !((List<?>) platformDependencies.get(platform)).toString().contains(version))
+            if (known.contains(version)
+                    || !((List<?>) platformDependencies.get(platform)).toString().contains(version))
                 continue;
-            return "Hangar has no " + platform.toLowerCase(Locale.ROOT) + " version " + version + "; it has "
-                    + String.join(", ", known.subList(0, Math.min(12, known.size()))) + (known.size() > 12 ? ", …" : "");
+            return "Hangar has no " + platform.toLowerCase(Locale.ROOT) + " version " + version
+                    + "; it has " + String.join(", ", known.subList(0, Math.min(12, known.size())))
+                    + (known.size() > 12 ? ", …" : "");
         }
         return "Hangar has no platform version " + version;
     }
@@ -296,9 +354,12 @@ final class Hangar extends Store {
         upload.put("description", description.isBlank() ? title(release) : description);
         upload.put("files", fileData);
         String channel = config.string("channel", null);
-        if (channel == null) channel = jwt != null ? channel(release, jwt) : release.channel().equals("release")
-                ? "(looked up: Release, or the first channel that is not unstable)"
-                : "(looked up: an unstable channel, preferably one named like the version's pre-release)";
+        if (channel == null)
+            channel = jwt != null
+                    ? channel(release, jwt)
+                    : release.channel().equals("release")
+                    ? "(looked up: Release, or the first channel that is not unstable)"
+                    : "(looked up: an unstable channel, preferably one named like the version's pre-release)";
         upload.put("channel", channel);
         return upload;
     }
@@ -313,12 +374,13 @@ final class Hangar extends Store {
     String channel(Release release, String jwt) {
         String api = api("https://hangar.papermc.io/api/v1");
         String base = api.endsWith("/api/v1") ? api.substring(0, api.length() - "/v1".length()) : api;
-        Http.Response r = context.http().send(Http.request(base + "/internal/channels/" + project).header("Authorization", jwt).GET().build());
+        Http.Response r = context.http()
+                .send(Http.request(base + "/internal/channels/" + project).header("Authorization", jwt).GET().build());
         boolean unstable = !release.channel().equals("release");
         if (!r.ok()) {
             if (!unstable) return "Release";
-            throw config.error("cannot look up the channels of " + project + " (HTTP " + r.status() + ") to find an unstable one for "
-                    + release.version() + "; set \"channel\"");
+            throw config.error("cannot look up the channels of " + project + " (HTTP " + r.status()
+                    + ") to find an unstable one for " + release.version() + "; set \"channel\"");
         }
         List<String> stable = new ArrayList<>(), flagged = new ArrayList<>();
         for (Object o : (List<Object>) r.jsonValue()) {
@@ -329,7 +391,8 @@ final class Hangar extends Store {
         if (!unstable) {
             if (stable.contains("Release")) return "Release";
             if (stable.isEmpty())
-                throw config.error(project + " has no channel that is not unstable for " + release.version() + "; set \"channel\"");
+                throw config.error(project + " has no channel that is not unstable for " + release.version()
+                        + "; set \"channel\"");
             return stable.getFirst();
         }
         if (flagged.isEmpty())
@@ -338,7 +401,8 @@ final class Hangar extends Store {
         String version = release.version().toLowerCase(Locale.ROOT);
         for (String kind : List.of("snapshot", "alpha", "beta", "rc", "pre", "dev")) {
             if (!version.contains(kind)) continue;
-            for (String name : flagged) if (name.toLowerCase(Locale.ROOT).contains(kind)) return name;
+            for (String name : flagged)
+                if (name.toLowerCase(Locale.ROOT).contains(kind)) return name;
         }
         return flagged.getFirst();
     }
@@ -356,9 +420,13 @@ final class Hangar extends Store {
     }
 
     private String jwt(String api) {
-        Map<String, Object> session = context.http().send(Http.request(api + "/authenticate?apiKey="
-                        + URLEncoder.encode(token(), StandardCharsets.UTF_8)).POST(HttpRequest.BodyPublishers.noBody()).build())
-                .expect("Hangar refused the API key").json();
+        Map<String, Object> session = context.http()
+                .send(
+                        Http.request(api + "/authenticate?apiKey=" + URLEncoder.encode(token(), StandardCharsets.UTF_8))
+                                .POST(HttpRequest.BodyPublishers.noBody())
+                                .build())
+                .expect("Hangar refused the API key")
+                .json();
         if (!(session.get("token") instanceof String jwt))
             throw new McPublishException("Hangar sent no token for the API key");
         return jwt;
@@ -379,15 +447,21 @@ final class Hangar extends Store {
         Http.Multipart form = new Http.Multipart().json("versionUpload", upload);
         for (Path f : files) form.file("files", f);
         Http.Response sent = context.http().send(Http.request(api + "/projects/" + project + "/upload")
-                .header("Authorization", jwt).header("Content-Type", form.contentType()).POST(form.body()).build());
+                .header("Authorization", jwt)
+                .header("Content-Type", form.contentType())
+                .POST(form.body())
+                .build());
         if (!sent.ok()) throw refused(sent, release, upload);
         Map<String, Object> result = sent.json();
-        String url = result.get("url") instanceof String u ? u : "https://hangar.papermc.io/" + project + "/versions/" + release.version();
+        String url = result.get("url") instanceof String u
+                ? u
+                : "https://hangar.papermc.io/" + project + "/versions/" + release.version();
         if (pages.isEmpty()) return url;
         try {
             syncPages(api, jwt, pages);
         } catch (McPublishException e) {
-            throw new McPublishException("the version is published (" + url + "), but syncing the pages failed: " + e.getMessage());
+            throw new McPublishException(
+                    "the version is published (" + url + "), but syncing the pages failed: " + e.getMessage());
         }
         return url + " (and synced " + pages.size() + " page" + (pages.size() == 1 ? "" : "s") + ")";
     }
@@ -400,8 +474,9 @@ final class Hangar extends Store {
         String main = config.string("page", null);
         if (main != null) out.put("", Pages.read(release.path(main), "hangar"));
         Map<String, Object> pages = config.object("pages");
-        if (pages != null) for (Map.Entry<String, Object> e : pages.entrySet())
-            out.put(e.getKey(), Pages.read(release.path((String) e.getValue()), "hangar"));
+        if (pages != null)
+            for (Map.Entry<String, Object> e : pages.entrySet())
+                out.put(e.getKey(), Pages.read(release.path((String) e.getValue()), "hangar"));
         return out;
     }
 
@@ -420,10 +495,14 @@ final class Hangar extends Store {
 
     private void syncPages(String api, String jwt, Map<String, String> pages) {
         for (Map.Entry<String, String> p : pages.entrySet()) {
-            context.http().send(Http.request(api + "/pages/edit/" + project).header("Authorization", jwt)
+            context.http()
+                    .send(Http.request(api + "/pages/edit/" + project)
+                            .header("Authorization", jwt)
                             .header("Content-Type", "application/json")
-                            .method("PATCH", Http.json(Map.of("path", p.getKey(), "content", p.getValue()))).build())
-                    .expect("Hangar refused the page " + (p.getKey().isEmpty() ? "(main page)" : "\"" + p.getKey() + "\"")
+                            .method("PATCH", Http.json(Map.of("path", p.getKey(), "content", p.getValue())))
+                            .build())
+                    .expect("Hangar refused the page "
+                            + (p.getKey().isEmpty() ? "(main page)" : "\"" + p.getKey() + "\"")
                             + " (it must exist, and the key needs the edit_page permission)");
         }
     }

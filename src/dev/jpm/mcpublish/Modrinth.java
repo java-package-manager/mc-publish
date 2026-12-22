@@ -20,8 +20,16 @@ final class Modrinth extends Store {
     /**
      * The keys it takes besides {@link Store#COMMON_KEYS}.
      */
-    static final Set<String> KEYS = Set.of("project", "loaders", "gameVersions", "versionType", "featured", "dependencies",
-            "status", "additionalFiles", "body");
+    static final Set<String> KEYS = Set.of(
+            "project",
+            "loaders",
+            "gameVersions",
+            "versionType",
+            "featured",
+            "dependencies",
+            "status",
+            "additionalFiles",
+            "body");
 
     private static final List<String> DEPENDENCY_TYPES = List.of("required", "optional", "incompatible", "embedded");
 
@@ -41,17 +49,25 @@ final class Modrinth extends Store {
         config.oneOf("status", "listed", "listed", "archived", "draft", "unlisted", "scheduled", "unknown");
         for (Map<String, Object> d : config.objects("dependencies")) {
             if (d.get("project") == null && d.get("version") == null)
-                config.fail(config.error("dependencies", "each of \"dependencies\" needs a \"project\" (slug or ID) or a \"version\" (ID), or both"
-                        + " (\"version\" is then the version number)"));
+                config.fail(config.error(
+                        "dependencies",
+                        "each of \"dependencies\" needs a \"project\" (slug or ID) or a \"version\" (ID), or both"
+                                + " (\"version\" is then the version number)"));
             Object type = d.getOrDefault("type", "required");
             if (!DEPENDENCY_TYPES.contains(type))
-                config.fail(config.error("dependencies", "a dependency's \"type\" must be required, optional, incompatible or embedded, not \"" + type + "\""));
+                config.fail(config.error(
+                        "dependencies",
+                        "a dependency's \"type\" must be required, optional, incompatible or embedded, not \"" + type
+                                + "\""));
         }
     }
 
     @Override
     public void check(Release release) {
-        each(() -> loaders(release), () -> gameVersions(release), () -> checkPage(release, "body", config.string("body", null)));
+        each(
+                () -> loaders(release),
+                () -> gameVersions(release),
+                () -> checkPage(release, "body", config.string("body", null)));
     }
 
     @Override
@@ -72,8 +88,10 @@ final class Modrinth extends Store {
         List<String> loaders = config.strings("loaders");
         if (loaders.isEmpty()) loaders = List.copyOf(release.detected().loaders());
         if (loaders.isEmpty())
-            throw config.error("loaders", "\"loaders\" is required, such as \"loaders\": [\"paper\", \"folia\"]; none were found in the"
-                    + " module's dependencies (paper-api, velocity-api, …) or resources (plugin.yml, …)");
+            throw config.error(
+                    "loaders",
+                    "\"loaders\" is required, such as \"loaders\": [\"paper\", \"folia\"]; none were found in the"
+                            + " module's dependencies (paper-api, velocity-api, …) or resources (plugin.yml, …)");
         return loaders;
     }
 
@@ -81,8 +99,10 @@ final class Modrinth extends Store {
         List<String> versions = config.strings("gameVersions");
         if (!versions.isEmpty()) return versions;
         if (release.detected().minecraft() != null) return List.of(release.detected().minecraft());
-        throw config.error("gameVersions", "\"gameVersions\" is required, such as \"gameVersions\": [\"1.21.4\"] or [\"1.20.6..latest\"];"
-                + " no Minecraft API (paper-api, spigot-api, …) was found in the module's dependencies");
+        throw config.error(
+                "gameVersions",
+                "\"gameVersions\" is required, such as \"gameVersions\": [\"1.21.4\"] or [\"1.20.6..latest\"];"
+                        + " no Minecraft API (paper-api, spigot-api, …) was found in the module's dependencies");
     }
 
     /**
@@ -95,7 +115,9 @@ final class Modrinth extends Store {
             String p = d.get("project") == null ? null : String.valueOf(d.get("project"));
             String v = d.get("version") == null ? null : String.valueOf(d.get("version"));
             if (p != null && v != null && resolve) {
-                Map<String, Object> version = get("/v2/project/" + encode(p) + "/version/" + encode(v), token,
+                Map<String, Object> version = get(
+                        "/v2/project/" + encode(p) + "/version/" + encode(v),
+                        token,
                         "Modrinth has no version " + v + " of the project " + p);
                 dep.put("project_id", version.get("project_id"));
                 dep.put("version_id", version.get("id"));
@@ -115,7 +137,8 @@ final class Modrinth extends Store {
     private String id(String slugOrId, String token) {
         String known = ids.get(slugOrId);
         if (known != null) return known;
-        Object id = get("/v2/project/" + encode(slugOrId), token, "Modrinth has no project \"" + slugOrId + "\"").get("id");
+        Object id =
+                get("/v2/project/" + encode(slugOrId), token, "Modrinth has no project \"" + slugOrId + "\"").get("id");
         if (!(id instanceof String s)) throw new McPublishException("Modrinth sent no ID for the project " + slugOrId);
         ids.put(slugOrId, s);
         return s;
@@ -131,8 +154,12 @@ final class Modrinth extends Store {
         return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    private Map<String, Object> data(Release release, String projectId, List<String> versions, List<Map<String, Object>> deps,
-                                     List<Path> additional) {
+    private Map<String, Object> data(
+            Release release,
+            String projectId,
+            List<String> versions,
+            List<Map<String, Object>> deps,
+            List<Path> additional) {
         List<String> parts = new ArrayList<>(List.of("file"));
         for (int i = 1; i <= additional.size(); i++) parts.add("file-" + i);
         Map<String, Object> data = new LinkedHashMap<>();
@@ -145,7 +172,9 @@ final class Modrinth extends Store {
         data.put("version_type", config.oneOf("versionType", release.channel(), "release", "beta", "alpha"));
         data.put("loaders", loaders(release));
         data.put("featured", config.bool("featured", true));
-        data.put("status", config.oneOf("status", "listed", "listed", "archived", "draft", "unlisted", "scheduled", "unknown"));
+        data.put(
+                "status",
+                config.oneOf("status", "listed", "listed", "archived", "draft", "unlisted", "scheduled", "unknown"));
         data.put("file_parts", parts);
         data.put("primary_file", "file");
         return data;
@@ -168,24 +197,31 @@ final class Modrinth extends Store {
         String token = token();
         List<Path> additional = files(release, "additionalFiles");
         String id = id(project, token);
-        Map<String, Object> data = data(release, id, context.versions().expand(gameVersions(release)), dependencies(true, token), additional);
+        Map<String, Object> data = data(
+                release, id, context.versions().expand(gameVersions(release)), dependencies(true, token), additional);
         Http.Multipart form = new Http.Multipart().json("data", data).file("file", release.file());
         for (int i = 0; i < additional.size(); i++) form.file("file-" + (i + 1), additional.get(i));
         Http.Response sent = context.http().send(Http.request(api() + "/v2/version")
-                .header("Authorization", token).header("Content-Type", form.contentType()).POST(form.body()).build());
+                .header("Authorization", token)
+                .header("Content-Type", form.contentType())
+                .POST(form.body())
+                .build());
         if (!sent.ok() && sent.body().contains("game versions")) {
             List<String> unknown = unknownGameVersions(data);
             if (!unknown.isEmpty())
-                throw new McPublishException("Modrinth refused the version: it has no Minecraft version " + String.join(", ", unknown));
+                throw new McPublishException(
+                        "Modrinth refused the version: it has no Minecraft version " + String.join(", ", unknown));
         }
         Map<String, Object> version = sent.expect("Modrinth refused the version").json();
         Object versionId = version.get("id");
-        String url = "https://modrinth.com/project/" + id + "/version/" + (versionId == null ? release.version() : versionId);
+        String url = "https://modrinth.com/project/" + id
+                + "/version/" + (versionId == null ? release.version() : versionId);
         if (!syncsPages()) return url;
         try {
             syncBody(release, token, id);
         } catch (McPublishException e) {
-            throw new McPublishException("the version is published (" + url + "), but syncing \"body\" failed: " + e.getMessage());
+            throw new McPublishException(
+                    "the version is published (" + url + "), but syncing \"body\" failed: " + e.getMessage());
         }
         return url + " (and synced the body)";
     }
@@ -200,7 +236,10 @@ final class Modrinth extends Store {
         Set<String> known = new HashSet<>();
         for (Object o : (List<Object>) r.jsonValue())
             known.add(String.valueOf(((Map<String, Object>) o).get("version")));
-        return ((List<String>) data.get("game_versions")).stream().filter(v -> !known.contains(v)).toList();
+        return ((List<String>) data.get("game_versions"))
+                .stream()
+                .filter(v -> !known.contains(v))
+                .toList();
     }
 
     @Override
@@ -218,8 +257,12 @@ final class Modrinth extends Store {
 
     private void syncBody(Release release, String token, String id) {
         String text = Pages.read(release.path(config.string("body", null)), "modrinth");
-        context.http().send(Http.request(api() + "/v2/project/" + id).header("Authorization", token)
-                        .header("Content-Type", "application/json").method("PATCH", Http.json(Map.of("body", text))).build())
+        context.http()
+                .send(Http.request(api() + "/v2/project/" + id)
+                        .header("Authorization", token)
+                        .header("Content-Type", "application/json")
+                        .method("PATCH", Http.json(Map.of("body", text)))
+                        .build())
                 .expect("Modrinth refused the body (the token needs the Write projects scope)");
     }
 }

@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * or a list for {@code jpm check}, which goes on and reports them all. Both read it with the same code, so they find
  * the same problems.
  *
- * @param file   the file
+ * @param file the file
  * @param stores the stores, in the order of the file
  */
 public record Config(Path file, List<StoreConfig> stores) {
@@ -56,7 +56,7 @@ public record Config(Path file, List<StoreConfig> stores) {
     /**
      * Reads the {@value #FILE} in a folder.
      *
-     * @param dir    the folder
+     * @param dir the folder
      * @param report gets each problem; when it returns, reading goes on without what is wrong
      * @return its configuration, or null when it has no such file
      */
@@ -67,7 +67,8 @@ public record Config(Path file, List<StoreConfig> stores) {
         try {
             text = Files.readString(file);
         } catch (IOException e) {
-            report.accept(new McPublishException("Cannot read " + file + ": " + e.getMessage(), file, 0, "cannot read it: " + e.getMessage()));
+            report.accept(new McPublishException(
+                    "Cannot read " + file + ": " + e.getMessage(), file, 0, "cannot read it: " + e.getMessage()));
             return new Config(file, List.of());
         }
         return parse(file, text, report);
@@ -87,8 +88,8 @@ public record Config(Path file, List<StoreConfig> stores) {
     /**
      * Parses a {@value #FILE}'s text.
      *
-     * @param file   where the text is from, for messages
-     * @param text   the text
+     * @param file where the text is from, for messages
+     * @param text the text
      * @param report gets each problem; when it returns, parsing goes on without what is wrong
      * @return the configuration, without the stores that are no object
      */
@@ -120,7 +121,8 @@ public record Config(Path file, List<StoreConfig> stores) {
                 report.accept(new McPublishException(file + ": " + why, file, line, why));
                 continue;
             }
-            stores.add(new StoreConfig(file, m.key, StoreConfig.cast((Map<?, ?>) m.value.value), text, m.value, line, report));
+            stores.add(new StoreConfig(
+                    file, m.key, StoreConfig.cast((Map<?, ?>) m.value.value), text, m.value, line, report));
         }
         return new Config(file, stores);
     }
@@ -141,16 +143,22 @@ public record Config(Path file, List<StoreConfig> stores) {
         /**
          * A store's object without its source, whose problems are thrown.
          *
-         * @param file     the file it is in
-         * @param name     its key
+         * @param file the file it is in
+         * @param name its key
          * @param settings its object
          */
         public StoreConfig(Path file, String name, Map<String, Object> settings) {
             this(file, name, settings, null, null, 0, THROW);
         }
 
-        private StoreConfig(Path file, String name, Map<String, Object> settings, String text, Jsonc.Node node, int line,
-                            Consumer<McPublishException> report) {
+        private StoreConfig(
+                Path file,
+                String name,
+                Map<String, Object> settings,
+                String text,
+                Jsonc.Node node,
+                int line,
+                Consumer<McPublishException> report) {
             this.file = file;
             this.name = name;
             this.settings = settings;
@@ -197,15 +205,16 @@ public record Config(Path file, List<StoreConfig> stores) {
         /**
          * An object in this one, such as a Hangar platform's, reporting its problems where this one does.
          *
-         * @param label    what names it in messages, after the file
+         * @param label what names it in messages, after the file
          * @param settings its object
-         * @param path     the keys that lead to it from this object, for its line
+         * @param path the keys that lead to it from this object, for its line
          * @return it
          */
         public StoreConfig nested(String label, Map<String, Object> settings, String... path) {
             Jsonc.Node n = node;
             for (String key : path) n = n == null ? null : n.get(key);
-            return new StoreConfig(file, label, settings, text, n, n == null ? line : Jsonc.lineOf(text, n.start), report);
+            return new StoreConfig(
+                    file, label, settings, text, n, n == null ? line : Jsonc.lineOf(text, n.start), report);
         }
 
         /**
@@ -233,7 +242,10 @@ public record Config(Path file, List<StoreConfig> stores) {
                 if (Store.COMMON_KEYS.contains(key) || known.contains(key)) continue;
                 List<String> all = new ArrayList<>(known);
                 all.addAll(Store.COMMON_KEYS);
-                fail(error(key, "unknown key \"" + key + "\"; " + type() + " takes " + String.join(", ", all.stream().sorted().toList())));
+                fail(error(
+                        key,
+                        "unknown key \"" + key + "\"; " + type()
+                                + " takes " + String.join(", ", all.stream().sorted().toList())));
             }
         }
 
@@ -255,7 +267,7 @@ public record Config(Path file, List<StoreConfig> stores) {
         }
 
         /**
-         * @param key     the key that is wrong
+         * @param key the key that is wrong
          * @param message what is wrong
          * @return an error that names the file and the store, at the key's line
          */
@@ -317,20 +329,23 @@ public record Config(Path file, List<StoreConfig> stores) {
         /**
          * Reports placeholders that {@link Release#expand(String)} does not fill in.
          *
-         * @param key  the key the text is in
+         * @param key the key the text is in
          * @param text the text
          */
         public void placeholders(String key, String text) {
             Matcher m = PLACEHOLDER.matcher(text);
             while (m.find()) {
                 if (Release.PLACEHOLDERS.contains(m.group(1))) continue;
-                fail(error(key, "\"" + key + "\" has the placeholder " + m.group() + "; only "
-                        + String.join(" and ", Release.PLACEHOLDERS.stream().map(p -> "{" + p + "}").toList()) + " are filled in"));
+                fail(error(
+                        key,
+                        "\"" + key + "\" has the placeholder " + m.group() + "; only "
+                                + String.join(" and ", Release.PLACEHOLDERS.stream().map(p -> "{" + p + "}").toList())
+                                + " are filled in"));
             }
         }
 
         /**
-         * @param key  a key that must be set
+         * @param key a key that must be set
          * @param hint an example value, for the error
          * @return its text, or null when it is missing
          */
@@ -427,8 +442,8 @@ public record Config(Path file, List<StoreConfig> stores) {
         }
 
         /**
-         * @param key     a key
-         * @param def     its default
+         * @param key a key
+         * @param def its default
          * @param allowed the values it may have
          * @return its value, lower-cased, or the default
          */
@@ -436,7 +451,8 @@ public record Config(Path file, List<StoreConfig> stores) {
             String v = string(key, def);
             if (v == null) return null;
             v = v.toLowerCase(Locale.ROOT);
-            for (String a : allowed) if (a.equals(v)) return v;
+            for (String a : allowed)
+                if (a.equals(v)) return v;
             fail(error(key, "\"" + key + "\" must be one of " + String.join(", ", allowed) + ", not \"" + v + "\""));
             return def;
         }

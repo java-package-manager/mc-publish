@@ -68,8 +68,7 @@ public final class Main {
             "token", or MODRINTH_TOKEN, HANGAR_KEY, VOXELSHOP_KEY, CURSEFORGE_TOKEN, GITHUB_TOKEN.
             """;
 
-    private Main() {
-    }
+    private Main() {}
 
     static void step(String verb, String msg) {
         System.err.println(String.format("%12s", verb) + " " + msg);
@@ -98,18 +97,24 @@ public final class Main {
     /**
      * The options of one run.
      *
-     * @param stores        the stores named, or empty for all
-     * @param modules       the modules named, or empty for all
-     * @param dryRun        show, do not upload
-     * @param file          the file to upload instead of the built jar, or null
-     * @param changelog     the changelog given, or null
+     * @param stores the stores named, or empty for all
+     * @param modules the modules named, or empty for all
+     * @param dryRun show, do not upload
+     * @param file the file to upload instead of the built jar, or null
+     * @param changelog the changelog given, or null
      * @param changelogFile the changelog's file given, or null
-     * @param syncOnly      only sync project pages
-     * @param checkConfig   only check the configuration
+     * @param syncOnly only sync project pages
+     * @param checkConfig only check the configuration
      */
-    record Options(List<String> stores, List<String> modules, boolean dryRun, Path file, String changelog,
-                   Path changelogFile, boolean syncOnly, boolean checkConfig) {
-    }
+    record Options(
+            List<String> stores,
+            List<String> modules,
+            boolean dryRun,
+            Path file,
+            String changelog,
+            Path changelogFile,
+            boolean syncOnly,
+            boolean checkConfig) {}
 
     static Options parse(List<String> args) {
         List<String> stores = new ArrayList<>(), modules = new ArrayList<>();
@@ -154,20 +159,18 @@ public final class Main {
      * @param module the module, as jpm describes it
      * @param config its mc-publish.jsonc
      */
-    record Target(Module module, Config config) {
-    }
+    record Target(Module module, Config config) {}
 
     /**
      * The outcome of one store.
      *
-     * @param module   the module
-     * @param store    the store's name
-     * @param ok       whether it was published
+     * @param module the module
+     * @param store the store's name
+     * @param ok whether it was published
      * @param optional whether its failure leaves the exit code alone ("optional": true)
-     * @param message  where it can be seen, or what went wrong
+     * @param message where it can be seen, or what went wrong
      */
-    record Outcome(String module, String store, boolean ok, boolean optional, String message) {
-    }
+    record Outcome(String module, String store, boolean ok, boolean optional, String message) {}
 
     static int run(List<String> args, UnaryOperator<String> env) {
         if (args.contains("--help") || args.contains("-h") || args.contains("help")) {
@@ -188,7 +191,10 @@ public final class Main {
         checkStoreNames(targets, o);
 
         Http http = new Http();
-        Store.Context context = new Store.Context(http, env, new GameVersions(http, or(env.apply("MC_PUBLISH_MINECRAFT_VERSIONS"), GameVersions.MANIFEST)));
+        Store.Context context = new Store.Context(
+                http,
+                env,
+                new GameVersions(http, or(env.apply("MC_PUBLISH_MINECRAFT_VERSIONS"), GameVersions.MANIFEST)));
         List<Outcome> outcomes = new ArrayList<>();
         for (Target t : targets) outcomes.addAll(publish(project, t, o, context));
         return report(outcomes, o.dryRun());
@@ -220,8 +226,8 @@ public final class Main {
      * Publishes a release to stores, each whatever happened to the ones before it. With {@code syncOnly}, only the
      * stores that sync pages run, and they only sync them.
      */
-    static List<Outcome> publish(Release release, List<Config.StoreConfig> stores, boolean dryRun, boolean syncOnly,
-                                 Store.Context context) {
+    static List<Outcome> publish(
+            Release release, List<Config.StoreConfig> stores, boolean dryRun, boolean syncOnly, Store.Context context) {
         String module = release.module();
         List<Outcome> outcomes = new ArrayList<>();
         for (Config.StoreConfig s : stores) {
@@ -231,8 +237,11 @@ public final class Main {
                 if (syncOnly && !store.syncsPages()) continue;
                 if (!syncOnly) store.check(release);
                 if (dryRun) {
-                    step("Would " + (syncOnly ? "sync" : "publish"), module + " " + release.version()
-                            + (syncOnly ? "" : " (" + release.file().getFileName() + ")") + " to " + store.describe() + ":");
+                    step(
+                            "Would " + (syncOnly ? "sync" : "publish"),
+                            module + " " + release.version()
+                                    + (syncOnly ? "" : " (" + release.file().getFileName() + ")")
+                                    + " to " + store.describe() + ":");
                     System.out.println(indent(Jsonc.write(store.preview(release))));
                     try {
                         store.token();
@@ -264,18 +273,21 @@ public final class Main {
 
     static int report(List<Outcome> outcomes, boolean dryRun) {
         if (outcomes.isEmpty())
-            throw new McPublishException("Nothing to sync: no store has pages (Modrinth's \"body\", Hangar's \"page\" or \"pages\")");
+            throw new McPublishException(
+                    "Nothing to sync: no store has pages (Modrinth's \"body\", Hangar's \"page\" or \"pages\")");
         long failed = outcomes.stream().filter(x -> !x.ok() && !x.optional()).count();
         if (outcomes.size() > 1 || outcomes.stream().anyMatch(x -> !x.ok())) {
             System.err.println();
             for (Outcome x : outcomes) {
                 String first = x.message().lines().findFirst().orElse("");
                 String state = x.ok() ? "  ok      " : x.optional() ? "  failed  " : "  FAILED  ";
-                System.err.println(state + x.module() + " -> " + x.store() + (!x.ok() && x.optional() ? " (optional)" : "") + ": " + first);
+                System.err.println(state + x.module() + " -> " + x.store()
+                        + (!x.ok() && x.optional() ? " (optional)" : "") + ": " + first);
             }
         }
         if (failed > 0) {
-            System.err.println("error: " + failed + " of " + outcomes.size() + " stores failed" + (dryRun ? " the check" : ""));
+            System.err.println(
+                    "error: " + failed + " of " + outcomes.size() + " stores failed" + (dryRun ? " the check" : ""));
             return 1;
         }
         if (dryRun) step("Dry run", "nothing uploaded");
@@ -296,7 +308,8 @@ public final class Main {
 
     private static void checkStoreNames(List<Target> targets, Options o) {
         Set<String> known = new LinkedHashSet<>();
-        for (Target t : targets) for (Config.StoreConfig s : t.config().stores()) known.add(s.name());
+        for (Target t : targets)
+            for (Config.StoreConfig s : t.config().stores()) known.add(s.name());
         for (String s : o.stores()) {
             if (!known.contains(s))
                 throw new McPublishException("No store named \"" + s + "\" in " + Config.FILE
@@ -315,8 +328,10 @@ public final class Main {
     static List<Target> targets(Project project, Options o) {
         List<Target> out = configured(project, o, Config.THROW);
         if (out.isEmpty() && o.modules().isEmpty())
-            throw new McPublishException("Nothing to publish: no module has an " + Config.FILE + ". Add one next to project.jsonc:\n"
-                    + "  { \"modrinth\": { \"project\": \"my-plugin\", \"loaders\": [\"paper\"], \"gameVersions\": [\"1.21.4\"] } }");
+            throw new McPublishException("Nothing to publish: no module has an " + Config.FILE
+                    + ". Add one next to project.jsonc:\n"
+                    + "  { \"modrinth\": { \"project\": \"my-plugin\", \"loaders\": [\"paper\"], \"gameVersions\": "
+                    + "[\"1.21.4\"] } }");
         if (o.file() != null && out.size() > 1)
             throw new McPublishException("--file uploads one file: choose its module with --module");
         return out;
@@ -342,9 +357,15 @@ public final class Main {
         }
         Path root = project.dir().resolve(Config.FILE);
         if (!rootIsModule && Files.isRegularFile(root)) {
-            String why = "it is in the workspace root, which is no module; move it next to the project.jsonc of the module whose jar it publishes";
-            report.accept(new McPublishException(root + " is in the workspace root, which is no module; "
-                    + "move it next to the project.jsonc of the module whose jar it publishes", root, 0, why));
+            String why =
+                    "it is in the workspace root, which is no module; move it next to the project.jsonc of the module "
+                            + "whose jar it publishes";
+            report.accept(new McPublishException(
+                    root + " is in the workspace root, which is no module; "
+                            + "move it next to the project.jsonc of the module whose jar it publishes",
+                    root,
+                    0,
+                    why));
         }
         return out;
     }
@@ -393,7 +414,8 @@ public final class Main {
         List<McPublishException> out = new ArrayList<>(found.subList(0, own));
         Set<Integer> lines = new LinkedHashSet<>();
         for (McPublishException e : out) lines.add(e.line());
-        for (McPublishException e : found.subList(own, found.size())) if (!lines.contains(e.line())) out.add(e);
+        for (McPublishException e : found.subList(own, found.size()))
+            if (!lines.contains(e.line())) out.add(e);
         return out;
     }
 
@@ -414,7 +436,9 @@ public final class Main {
             }
         } else {
             for (McPublishException p : problems) {
-                String where = p.file() == null ? "" : relative(project.dir(), p.file()) + (p.line() > 0 ? ":" + p.line() : "") + ": ";
+                String where = p.file() == null
+                        ? ""
+                        : relative(project.dir(), p.file()) + (p.line() > 0 ? ":" + p.line() : "") + ": ";
                 System.err.println("error: " + where + p.reason());
             }
         }
@@ -423,7 +447,8 @@ public final class Main {
             return 0;
         }
         if (!forJpm)
-            System.err.println("error: " + problems.size() + " problem" + (problems.size() == 1 ? "" : "s") + " in " + Config.FILE);
+            System.err.println("error: " + problems.size() + " problem" + (problems.size() == 1 ? "" : "s")
+                    + " in " + Config.FILE);
         return 1;
     }
 
@@ -467,7 +492,8 @@ public final class Main {
         Module m = t.module();
         Path file = o.file() != null ? o.file().toAbsolutePath() : jar(m);
         if (!Files.isRegularFile(file) && !o.dryRun() && !o.syncOnly())
-            throw new McPublishException(file + " does not exist" + (o.file() == null ? "; run `jpm build" + (bundle(m) ? " --bundle" : "") + "`" : ""));
+            throw new McPublishException(file + " does not exist"
+                    + (o.file() == null ? "; run `jpm build" + (bundle(m) ? " --bundle" : "") + "`" : ""));
         String changelog = o.changelog();
         if (changelog == null && o.changelogFile() != null) {
             try {
@@ -479,8 +505,7 @@ public final class Main {
         if (changelog == null) changelog = Changelog.entry(m.dir().resolve("CHANGELOG.md"), m.version());
         if (changelog == null) changelog = "";
         Map<String, String> dependencies = new LinkedHashMap<>();
-        for (Dependency d : m.dependencies())
-            dependencies.put(d.key(), d.resolved() != null ? d.resolved() : d.spec());
+        for (Dependency d : m.dependencies()) dependencies.put(d.key(), d.resolved() != null ? d.resolved() : d.spec());
         Detected detected = Detected.from(dependencies, m.folders() == null ? List.of() : m.folders().resources());
         Function<String, Path> jars = name -> {
             for (Module other : project.modules())

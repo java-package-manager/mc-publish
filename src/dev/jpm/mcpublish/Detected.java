@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * The loaders and versions a plugin targets, found in the APIs it compiles against and in its descriptor files. Stores
  * use them when "loaders", "gameVersions" or "platforms" are not set.
  *
- * @param loaders   the loaders, as Modrinth names them
+ * @param loaders the loaders, as Modrinth names them
  * @param minecraft the Minecraft version of the API, or null
  * @param platforms Hangar's platforms (paper, velocity, waterfall) with their version, or null when it is unknown
  */
@@ -32,8 +32,7 @@ public record Detected(Set<String> loaders, String minecraft, Map<String, String
     /**
      * An API a plugin compiles against: its loaders and Hangar platform, and whether its version is Minecraft's.
      */
-    private record Api(String key, List<String> loaders, String platform, boolean minecraftVersion) {
-    }
+    private record Api(String key, List<String> loaders, String platform, boolean minecraftVersion) {}
 
     private static final List<Api> APIS = List.of(
             new Api("io.papermc.paper:paper-api", List.of("paper"), "paper", true),
@@ -51,7 +50,7 @@ public record Detected(Set<String> loaders, String minecraft, Map<String, String
 
     /**
      * @param dependencies the module's dependencies: key (group:artifact) to version
-     * @param resources    its resource folders
+     * @param resources its resource folders
      * @return what they say about the plugin
      */
     public static Detected from(Map<String, String> dependencies, List<Path> resources) {
@@ -74,7 +73,8 @@ public record Detected(Set<String> loaders, String minecraft, Map<String, String
                 loaders.add("paper");
                 platforms.putIfAbsent("paper", minecraft);
             }
-            if (bukkit != null && loaders.stream().noneMatch(l -> List.of("paper", "purpur", "spigot", "bukkit").contains(l))) {
+            if (bukkit != null
+                    && loaders.stream().noneMatch(l -> List.of("paper", "purpur", "spigot", "bukkit").contains(l))) {
                 loaders.add("bukkit");
                 platforms.putIfAbsent("paper", minecraft);
             }

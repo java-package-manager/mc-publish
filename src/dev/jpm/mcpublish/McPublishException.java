@@ -20,9 +20,9 @@ public final class McPublishException extends RuntimeException {
 
     /**
      * @param message what went wrong, for the user, with where
-     * @param file    the file it is about, or null
-     * @param line    the 1-based line in it, or 0 when it is not known
-     * @param reason  what went wrong, without the file
+     * @param file the file it is about, or null
+     * @param line the 1-based line in it, or 0 when it is not known
+     * @param reason what went wrong, without the file
      */
     public McPublishException(String message, Path file, int line, String reason) {
         super(message);

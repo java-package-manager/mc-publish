@@ -11,11 +11,10 @@ import java.util.regex.Pattern;
  * heading of that level.
  */
 public final class Changelog {
-    private Changelog() {
-    }
+    private Changelog() {}
 
     /**
-     * @param file    a CHANGELOG.md
+     * @param file a CHANGELOG.md
      * @param version the version
      * @return the version's entry, or null when the file or the entry is missing
      */
@@ -30,11 +29,12 @@ public final class Changelog {
 
     /**
      * @param markdown the changelog's text
-     * @param version  the version
+     * @param version the version
      * @return the version's entry, or null when there is none
      */
     public static String entry(String markdown, String version) {
-        Pattern heading = Pattern.compile("^##[ \\t]+\\[?v?" + Pattern.quote(version) + "]?(?=[ \\t]|$).*$", Pattern.MULTILINE);
+        Pattern heading =
+                Pattern.compile("^##[ \\t]+\\[?v?" + Pattern.quote(version) + "]?(?=[ \\t]|$).*$", Pattern.MULTILINE);
         Matcher m = heading.matcher(markdown);
         if (!m.find()) return null;
         String rest = markdown.substring(m.end());
