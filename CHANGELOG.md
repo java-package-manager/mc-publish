@@ -1,5 +1,15 @@
 # jpm-mc-publish
 
+## 0.8.0
+
+### Minor Changes
+
+- mc-publish works only in a project that declares it: `jpm add -g` and `jpm x` refuse it (`"scope": "project"`). Installing it needs jpm 0.36.0 or newer
+
+### Patch Changes
+
+- Build using java 25
+
 ## 0.7.0
 
 ### Minor Changes
