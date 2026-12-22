@@ -25,14 +25,17 @@ public final class Http {
      */
     public static final String USER_AGENT = "java-package-manager/mc-publish/" + Main.VERSION;
 
-    private final HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
-            .proxy(ProxySelector.getDefault()).connectTimeout(Duration.ofSeconds(30)).build();
+    private final HttpClient client = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .proxy(ProxySelector.getDefault())
+            .connectTimeout(Duration.ofSeconds(30))
+            .build();
 
     /**
      * A response.
      *
      * @param status its status code
-     * @param body   its body as text
+     * @param body its body as text
      */
     public record Response(int status, String body) {
         /**
@@ -74,7 +77,8 @@ public final class Http {
         public Response expect(String what) {
             if (ok()) return this;
             String hint = status == 401 || status == 403 ? " (check the token)" : "";
-            throw new McPublishException(what + ": HTTP " + status + hint + (body.isBlank() ? "" : "\n" + abbreviate(body.strip())));
+            throw new McPublishException(
+                    what + ": HTTP " + status + hint + (body.isBlank() ? "" : "\n" + abbreviate(body.strip())));
         }
     }
 
@@ -126,9 +130,9 @@ public final class Http {
         /**
          * Adds a text part.
          *
-         * @param name        the part's name
+         * @param name the part's name
          * @param contentType its content type
-         * @param text        its content
+         * @param text its content
          * @return this
          */
         public Multipart text(String name, String contentType, String text) {
@@ -141,7 +145,7 @@ public final class Http {
         /**
          * Adds a JSON part.
          *
-         * @param name  the part's name
+         * @param name the part's name
          * @param value what it holds
          * @return this
          */
@@ -157,7 +161,8 @@ public final class Http {
          * @return this
          */
         public Multipart file(String name, Path file) {
-            head("Content-Disposition: form-data; name=\"" + name + "\"; filename=\"" + file.getFileName() + "\"",
+            head(
+                    "Content-Disposition: form-data; name=\"" + name + "\"; filename=\"" + file.getFileName() + "\"",
                     "application/java-archive");
             try {
                 out.writeBytes(Files.readAllBytes(file));
@@ -169,8 +174,9 @@ public final class Http {
         }
 
         private void head(String disposition, String contentType) {
-            out.writeBytes(("--" + boundary + "\r\n" + disposition + "\r\nContent-Type: " + contentType + "\r\n\r\n")
-                    .getBytes(StandardCharsets.UTF_8));
+            out.writeBytes(
+                    ("--" + boundary + "\r\n" + disposition + "\r\nContent-Type: " + contentType + "\r\n\r\n")
+                            .getBytes(StandardCharsets.UTF_8));
         }
 
         /**

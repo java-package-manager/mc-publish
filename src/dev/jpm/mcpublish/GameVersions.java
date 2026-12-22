@@ -29,7 +29,7 @@ public final class GameVersions {
     private String latest;
 
     /**
-     * @param http        the HTTP client
+     * @param http the HTTP client
      * @param manifestUrl where Mojang's version list is
      */
     public GameVersions(Http http, String manifestUrl) {
@@ -42,7 +42,9 @@ public final class GameVersions {
      * @return whether it needs Mojang's list
      */
     static boolean needsList(String filter) {
-        return filter.equalsIgnoreCase("latest") || filter.contains("..") || filter.toLowerCase(Locale.ROOT).endsWith(".x");
+        return filter.equalsIgnoreCase("latest")
+                || filter.contains("..")
+                || filter.toLowerCase(Locale.ROOT).endsWith(".x");
     }
 
     /**
@@ -62,10 +64,13 @@ public final class GameVersions {
             for (String end : ends) {
                 String e = end.strip();
                 if (!e.equalsIgnoreCase("latest") && !RELEASE.matcher(e).matches())
-                    return "\"" + e + "\" in \"" + f + "\" is not a Minecraft release; a range is such as \"1.20.6..1.21.4\" or \"1.21..latest\"";
+                    return "\"" + e + "\" in \"" + f
+                            + "\" is not a Minecraft release; a range is such as \"1.20.6..1.21.4\" or "
+                            + "\"1.21..latest\"";
             }
             String from = ends[0].strip(), to = ends[1].strip();
-            boolean backwards = from.equalsIgnoreCase("latest") ? !to.equalsIgnoreCase("latest")
+            boolean backwards = from.equalsIgnoreCase("latest")
+                    ? !to.equalsIgnoreCase("latest")
                     : !to.equalsIgnoreCase("latest") && compare(from, to) > 0;
             return backwards ? "\"" + f + "\" goes backwards; write the older version first" : null;
         }
@@ -117,7 +122,8 @@ public final class GameVersions {
             } else {
                 String prefix = filter.substring(0, filter.length() - 2);
                 List<String> matching = new ArrayList<>();
-                for (String v : all) if (v.equals(prefix) || v.startsWith(prefix + ".")) matching.add(v);
+                for (String v : all)
+                    if (v.equals(prefix) || v.startsWith(prefix + ".")) matching.add(v);
                 if (matching.isEmpty()) throw new McPublishException("No Minecraft release matches \"" + filter + "\"");
                 for (int i = matching.size() - 1; i >= 0; i--) out.add(matching.get(i));
             }
@@ -136,7 +142,9 @@ public final class GameVersions {
     @SuppressWarnings("unchecked")
     private List<String> releases() {
         if (releases != null) return releases;
-        Map<String, Object> manifest = http.send(Http.request(manifestUrl).GET().build()).expect("Mojang's version list").json();
+        Map<String, Object> manifest = http.send(Http.request(manifestUrl).GET().build())
+                .expect("Mojang's version list")
+                .json();
         List<String> out = new ArrayList<>();
         for (Object o : (List<Object>) manifest.getOrDefault("versions", List.of())) {
             Map<String, Object> v = (Map<String, Object>) o;

@@ -14,8 +14,7 @@ public final class Markdown {
     private static final Pattern BULLET = Pattern.compile("^\\s*[-*+]\\s+(.*)$");
     private static final Pattern NUMBERED = Pattern.compile("^\\s*\\d+[.)]\\s+(.*)$");
 
-    private Markdown() {
-    }
+    private Markdown() {}
 
     /**
      * @param markdown Markdown text
@@ -46,7 +45,13 @@ public final class Markdown {
                 flush(out, paragraph);
                 list = close(out, list);
                 int level = h.group(1).length();
-                out.append("<h").append(level).append('>').append(inline(h.group(2).strip())).append("</h").append(level).append(">\n");
+                out.append("<h")
+                        .append(level)
+                        .append('>')
+                        .append(inline(h.group(2).strip()))
+                        .append("</h")
+                        .append(level)
+                        .append(">\n");
             } else if (b.matches() || n.matches()) {
                 flush(out, paragraph);
                 String kind = b.matches() ? "ul" : "ol";

@@ -18,22 +18,23 @@ public abstract class Store {
      * version's title), "changelog", "token" (the environment variable with the token) and "api" (the store's API,
      * for a staging server or a mirror).
      */
-    public static final Set<String> COMMON_KEYS = Set.of("type", "enabled", "optional", "name", "changelog", "token", "api");
+    public static final Set<String> COMMON_KEYS =
+            Set.of("type", "enabled", "optional", "name", "changelog", "token", "api");
 
     /**
      * The store types, by "type".
      */
-    public static final Set<String> TYPES = Set.of("modrinth", "hangar", "voxelshop", "curseforge", "bukkitdev", "github");
+    public static final Set<String> TYPES =
+            Set.of("modrinth", "hangar", "voxelshop", "curseforge", "bukkitdev", "github");
 
     /**
      * What every store gets.
      *
-     * @param http     the HTTP client
-     * @param env      the environment variables
+     * @param http the HTTP client
+     * @param env the environment variables
      * @param versions Minecraft's versions
      */
-    public record Context(Http http, UnaryOperator<String> env, GameVersions versions) {
-    }
+    public record Context(Http http, UnaryOperator<String> env, GameVersions versions) {}
 
     /**
      * Its object in mc-publish.jsonc.
@@ -45,7 +46,7 @@ public abstract class Store {
     protected final Context context;
 
     /**
-     * @param config  its object in mc-publish.jsonc
+     * @param config its object in mc-publish.jsonc
      * @param context what it gets to work with
      */
     protected Store(Config.StoreConfig config, Context context) {
@@ -64,7 +65,7 @@ public abstract class Store {
     /**
      * Makes the store a configuration names, checking its keys.
      *
-     * @param config  its object in mc-publish.jsonc
+     * @param config its object in mc-publish.jsonc
      * @param context what it gets to work with
      * @return the store, or null when its type is unknown and the problem was reported without throwing
      */
@@ -77,8 +78,10 @@ public abstract class Store {
             case "curseforge", "bukkitdev" -> new CurseForge(config, context);
             case "github" -> new GitHub(config, context);
             default -> {
-                config.fail(config.error("type", "unknown store type \"" + config.type() + "\"; set \"type\" to one of "
-                        + String.join(", ", TYPES.stream().sorted().toList())));
+                config.fail(config.error(
+                        "type",
+                        "unknown store type \"" + config.type()
+                                + "\"; set \"type\" to one of " + String.join(", ", TYPES.stream().sorted().toList())));
                 yield null;
             }
         };
@@ -91,8 +94,7 @@ public abstract class Store {
      *
      * @param release the release, which needs no jar
      */
-    public void check(Release release) {
-    }
+    public void check(Release release) {}
 
     /**
      * Runs checks one after another, each whatever the ones before it found: a check that throws is reported.
@@ -113,8 +115,8 @@ public abstract class Store {
      * Reports a page's Markdown file that does not exist.
      *
      * @param release the release, for the module's folder
-     * @param key     the key the path is in
-     * @param path    the path, relative to the module's folder
+     * @param key the key the path is in
+     * @param path the path, relative to the module's folder
      */
     protected void checkPage(Release release, String key, String path) {
         if (path == null) return;
@@ -210,7 +212,8 @@ public abstract class Store {
             v = env(f);
             if (v != null) return v;
         }
-        throw config.error("no token: set " + own + (fallbacks.isEmpty() ? "" : " or " + String.join(" or ", fallbacks)));
+        throw config.error(
+                "no token: set " + own + (fallbacks.isEmpty() ? "" : " or " + String.join(" or ", fallbacks)));
     }
 
     /**
@@ -224,7 +227,7 @@ public abstract class Store {
 
     /**
      * @param release the release
-     * @param key     a key with paths, relative to the module's folder
+     * @param key a key with paths, relative to the module's folder
      * @return the files, which must exist
      */
     protected List<Path> files(Release release, String key) {

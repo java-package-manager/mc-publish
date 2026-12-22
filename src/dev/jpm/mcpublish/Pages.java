@@ -11,11 +11,10 @@ import java.util.regex.Pattern;
  * {@code modrinth_exclude} markers, {@code hangar_exclude} for Hangar), or {@code store_exclude} for every store.
  */
 public final class Pages {
-    private Pages() {
-    }
+    private Pages() {}
 
     /**
-     * @param file  the Markdown file
+     * @param file the Markdown file
      * @param store the store type, as in its markers
      * @return its text for that store
      */
@@ -29,14 +28,15 @@ public final class Pages {
     }
 
     /**
-     * @param text  Markdown
+     * @param text Markdown
      * @param store the store type, as in its markers
      * @return the text without the parts excluded for that store
      */
     public static String strip(String text, String store) {
-        for (String marker : new String[]{store, "store"}) {
+        for (String marker : new String[] {store, "store"}) {
             String m = Pattern.quote(marker);
-            text = text.replaceAll("(?s)<!--\\s*" + m + "_exclude\\.start\\s*-->.*?<!--\\s*" + m + "_exclude\\.end\\s*-->\\n?", "");
+            text = text.replaceAll(
+                    "(?s)<!--\\s*" + m + "_exclude\\.start\\s*-->.*?<!--\\s*" + m + "_exclude\\.end\\s*-->\\n?", "");
         }
         return text.strip() + "\n";
     }

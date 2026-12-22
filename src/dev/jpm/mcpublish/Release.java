@@ -8,18 +8,25 @@ import java.util.function.Function;
 /**
  * What one module publishes: its jar and what the stores show with it.
  *
- * @param module    the module's name
- * @param version   the module's version, from project.jsonc
+ * @param module the module's name
+ * @param version the module's version, from project.jsonc
  * @param changelog the changelog in Markdown, possibly empty
- * @param file      the file to upload
- * @param dir       the module's folder, which paths in mc-publish.jsonc are relative to
- * @param detected  the loaders and versions found in the module's dependencies and resources
- * @param jars      the jar of jpm build of each module of the project, by name
- * @param tag       the Git tag jpm changeset publish gives this version: the version alone in a project of one module,
- *                  else {@code <module>@<version>}
+ * @param file the file to upload
+ * @param dir the module's folder, which paths in mc-publish.jsonc are relative to
+ * @param detected the loaders and versions found in the module's dependencies and resources
+ * @param jars the jar of jpm build of each module of the project, by name
+ * @param tag the Git tag jpm changeset publish gives this version: the version alone in a project of one module,
+ *     else {@code <module>@<version>}
  */
-public record Release(String module, String version, String changelog, Path file, Path dir, Detected detected,
-                      Function<String, Path> jars, String tag) {
+public record Release(
+        String module,
+        String version,
+        String changelog,
+        Path file,
+        Path dir,
+        Detected detected,
+        Function<String, Path> jars,
+        String tag) {
     /**
      * The placeholders {@link #expand(String)} fills in: {@code {version}} and {@code {module}}.
      */

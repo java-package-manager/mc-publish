@@ -47,7 +47,8 @@ final class VoxelShop extends Store {
         body.put("tag", config.oneOf("tag", inferred, "release", "beta", "snapshot"));
         body.put("update_title", title(release));
         String changelog = changelog(release);
-        body.put("update_description", changelog.isBlank() ? Markdown.escape(title(release)) : Markdown.html(changelog));
+        body.put(
+                "update_description", changelog.isBlank() ? Markdown.escape(title(release)) : Markdown.html(changelog));
         return body;
     }
 
@@ -61,16 +62,23 @@ final class VoxelShop extends Store {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("api_key", token());
         body.putAll(update(release));
-        Map<String, Object> answer = context.http().send(Http.request(api("https://api.voxel.shop/v1") + "/doPostUpdate")
-                        .header("Content-Type", "application/json").POST(Http.json(body)).build())
-                .expect("voxel.shop refused the update").json();
+        Map<String, Object> answer = context.http()
+                .send(Http.request(api("https://api.voxel.shop/v1") + "/doPostUpdate")
+                        .header("Content-Type", "application/json")
+                        .POST(Http.json(body))
+                        .build())
+                .expect("voxel.shop refused the update")
+                .json();
         Object url = null;
-        if (answer.get("response") instanceof Map<?, ?> response && response.get("upload") instanceof Map<?, ?> upload)
+        if (answer.get("response") instanceof Map<?, ?> response
+                && response.get("upload") instanceof Map<?, ?> upload)
             url = upload.get("url");
         if (!(url instanceof String uploadUrl))
-            throw new McPublishException("voxel.shop sent no upload URL for the update:\n" + Http.abbreviate(answer.toString()));
+            throw new McPublishException(
+                    "voxel.shop sent no upload URL for the update:\n" + Http.abbreviate(answer.toString()));
         Http.Multipart form = new Http.Multipart().file("file", release.file());
-        context.http().send(Http.request(uploadUrl).header("Content-Type", form.contentType()).PUT(form.body()).build())
+        context.http()
+                .send(Http.request(uploadUrl).header("Content-Type", form.contentType()).PUT(form.body()).build())
                 .expect("voxel.shop refused the file");
         return "https://voxel.shop/resource/" + resource;
     }

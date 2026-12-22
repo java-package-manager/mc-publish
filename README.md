@@ -28,7 +28,8 @@ In the plugin's project (pinned in `project.lock`, so CI needs no other step):
 jpm add github:java-package-manager/mc-publish
 ```
 
-or for every project on your machine with `jpm add -g github:java-package-manager/mc-publish`.
+It publishes the project that declares it, so it cannot be installed globally or run with `jpm x`. Installing it needs
+jpm 0.36.0 or newer.
 
 ## Use
 
